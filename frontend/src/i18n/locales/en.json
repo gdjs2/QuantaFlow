@@ -1,0 +1,92 @@
+{
+  "app": {
+    "name": "QuantaFlow",
+    "desktop": "Desktop workspace",
+    "browser": "Browser workspace",
+    "demo": "Demo workspace",
+    "refresh": "Refresh workspace",
+    "account": "Account menu",
+    "language": "Language",
+    "home": "QuantaFlow home",
+    "dismiss": "Dismiss message"
+  },
+  "connections": {
+    "workspace": "Workspace",
+    "title": "Connections",
+    "aria": "Connections",
+    "savedAria": "Saved and discovered hosts",
+    "add": "Add connection",
+    "discover": "Discover hosts",
+    "section": "SAVED & DISCOVERED",
+    "empty": "No connections yet.",
+    "discovered": "Discovered host",
+    "settings": "Settings",
+    "secure": "Secure by default",
+    "secureDetail": "FTPS never falls back to FTP."
+  },
+  "protocol": {
+    "sftp": "SFTP",
+    "builtInSsh": "Built-in SSH",
+    "openssh": "OpenSSH",
+    "ftp": "FTP",
+    "ftps": "FTPS · {{mode}}"
+  },
+  "files": {
+    "heading": "FILE TRANSFER",
+    "workspaceTitle": "Transfer workspace",
+    "aria": "File transfer workspace",
+    "remotePath": "Remote path",
+    "rootAria": "Remote root",
+    "chooseConnection": "Choose a connection to browse files.",
+    "upload": "Upload",
+    "download": "Download",
+    "root": "root",
+    "filter": "Filter files",
+    "more": "More file options",
+    "name": "Name",
+    "modified": "Modified",
+    "size": "Size",
+    "loading": "Loading files…",
+    "empty": "This directory is empty.",
+    "items": "{{count}} items",
+    "remoteLocation": "Remote location",
+    "actionsFor": "Actions for {{name}}"
+  },
+  "queue": {
+    "title": "Transfer queue",
+    "active": "{{count}} active",
+    "limit": "concurrency limit: {{count}}",
+    "settings": "Queue settings",
+    "waiting": "Waiting for an available slot",
+    "progress": "{{transferred}} of {{total}} · {{percent}}%",
+    "uploadTo": "to {{destination}}",
+    "downloadFrom": "from {{source}}",
+    "transferProgress": "{{name}} transfer progress",
+    "empty": "Your transfers will appear here.",
+    "cancel": "Cancel {{name}}",
+    "added": "Transfer added to the queue."
+  },
+  "status": {
+    "queued": "Queued",
+    "running": "Running",
+    "completed": "Completed",
+    "failed": "Failed",
+    "cancelled": "Cancelled"
+  },
+  "footer": {
+    "version": "v0.1 · Preview",
+    "encryption": "Transfers are encrypted in transit when the selected protocol supports it."
+  },
+  "notice": {
+    "discovered": "{{count}} SSH host(s) discovered.",
+    "connectionEditor": "Connection editor is coming in the next stage.",
+    "fileActions": "File actions will be available after connecting.",
+    "queueSettings": "Queue concurrency settings will be added with the core scheduler.",
+    "settings": "Settings will be available soon.",
+    "loadFailed": "Could not load the transfer workspace.",
+    "listFailed": "Could not list the remote directory.",
+    "queueFailed": "Could not queue the transfer.",
+    "cancelFailed": "Could not cancel the transfer.",
+    "discoveryFailed": "Host discovery failed."
+  }
+}

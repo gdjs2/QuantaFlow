@@ -1,0 +1,7 @@
+/target/
+/frontend/node_modules/
+/frontend/dist/
+/desktop/src-tauri/target/
+/desktop/src-tauri/gen/
+/dist/
+*.tsbuildinfo

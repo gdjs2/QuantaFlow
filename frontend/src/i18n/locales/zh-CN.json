@@ -1,0 +1,92 @@
+{
+  "app": {
+    "name": "QuantaFlow",
+    "desktop": "桌面工作区",
+    "browser": "浏览器工作区",
+    "demo": "演示工作区",
+    "refresh": "刷新工作区",
+    "account": "账户菜单",
+    "language": "语言",
+    "home": "QuantaFlow 首页",
+    "dismiss": "关闭消息"
+  },
+  "connections": {
+    "workspace": "工作区",
+    "title": "连接",
+    "aria": "连接列表",
+    "savedAria": "已保存和已发现的主机",
+    "add": "添加连接",
+    "discover": "发现主机",
+    "section": "已保存和已发现",
+    "empty": "还没有连接。",
+    "discovered": "已发现的主机",
+    "settings": "设置",
+    "secure": "默认安全",
+    "secureDetail": "FTPS 不会回退到 FTP。"
+  },
+  "protocol": {
+    "sftp": "SFTP",
+    "builtInSsh": "内置 SSH",
+    "openssh": "OpenSSH",
+    "ftp": "FTP",
+    "ftps": "FTPS · {{mode}}"
+  },
+  "files": {
+    "heading": "文件传输",
+    "workspaceTitle": "传输工作区",
+    "aria": "文件传输工作区",
+    "remotePath": "远程路径",
+    "rootAria": "远程根目录",
+    "chooseConnection": "选择一个连接以浏览文件。",
+    "upload": "上传",
+    "download": "下载",
+    "root": "根目录",
+    "filter": "筛选文件",
+    "more": "更多文件操作",
+    "name": "名称",
+    "modified": "修改时间",
+    "size": "大小",
+    "loading": "正在加载文件…",
+    "empty": "此目录为空。",
+    "items": "{{count}} 个项目",
+    "remoteLocation": "远程位置",
+    "actionsFor": "{{name}} 的操作"
+  },
+  "queue": {
+    "title": "传输队列",
+    "active": "{{count}} 个活动任务",
+    "limit": "并发上限：{{count}}",
+    "settings": "队列设置",
+    "waiting": "等待可用的传输槽位",
+    "progress": "{{transferred}} / {{total}} · {{percent}}%",
+    "uploadTo": "上传到 {{destination}}",
+    "downloadFrom": "从 {{source}} 下载",
+    "transferProgress": "{{name}} 传输进度",
+    "empty": "传输任务会显示在这里。",
+    "cancel": "取消 {{name}}",
+    "added": "传输任务已加入队列。"
+  },
+  "status": {
+    "queued": "排队中",
+    "running": "传输中",
+    "completed": "已完成",
+    "failed": "失败",
+    "cancelled": "已取消"
+  },
+  "footer": {
+    "version": "v0.1 · 预览版",
+    "encryption": "所选协议支持时，传输过程会加密。"
+  },
+  "notice": {
+    "discovered": "发现 {{count}} 个 SSH 主机。",
+    "connectionEditor": "连接编辑器将在后续阶段提供。",
+    "fileActions": "连接后即可使用文件操作。",
+    "queueSettings": "核心调度器接入后将提供队列并发设置。",
+    "settings": "设置即将推出。",
+    "loadFailed": "无法加载传输工作区。",
+    "listFailed": "无法列出远程目录。",
+    "queueFailed": "无法将传输任务加入队列。",
+    "cancelFailed": "无法取消传输任务。",
+    "discoveryFailed": "主机发现失败。"
+  }
+}

@@ -1,0 +1,100 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-test:
+    name: ${{ matrix.label }}
+    runs-on: ${{ matrix.runner }}
+    continue-on-error: ${{ matrix.experimental }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: Linux x86-64
+            runner: ubuntu-24.04
+            rust-target: x86_64-unknown-linux-gnu
+            experimental: false
+          - label: macOS aarch64
+            runner: macos-26
+            rust-target: aarch64-apple-darwin
+            experimental: false
+          - label: Windows x86-64
+            runner: windows-2025
+            rust-target: x86_64-pc-windows-msvc
+            experimental: false
+          - label: Windows aarch64 (experimental)
+            runner: windows-11-arm
+            rust-target: aarch64-pc-windows-msvc
+            experimental: true
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Install Linux desktop build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes \
+            build-essential \
+            curl \
+            file \
+            libayatana-appindicator3-dev \
+            libgtk-3-dev \
+            libssl-dev \
+            librsvg2-dev \
+            libwebkit2gtk-4.1-dev \
+            libxdo-dev \
+            patchelf \
+            wget
+
+      - name: Install Rust toolchain and target
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.rust-target }}
+          components: clippy, rustfmt
+
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.rust-target }}
+
+      - name: Install Node.js LTS
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install frontend dependencies
+        run: npm --prefix frontend ci
+
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+
+      - name: Lint Rust workspace
+        run: cargo clippy --workspace --all-targets --target ${{ matrix.rust-target }} -- -D warnings
+
+      - name: Check Rust workspace
+        run: cargo check --workspace --all-targets --target ${{ matrix.rust-target }}
+
+      - name: Test Rust workspace
+        run: cargo test --workspace --target ${{ matrix.rust-target }}
+
+      - name: Build TypeScript frontend
+        run: npm --prefix frontend run build
+
+      - name: Check locale coverage
+        run: npm --prefix frontend run check:translations
