@@ -1,9 +1,10 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use quantaflow_core::{
-    ConnectionProfile, CoreApi, CoreConfig, CoreEngine, CoreError, DiscoverySources, JobId,
-    ProfileId, QueueLimits, RemotePath, TransferDirection,
+use quantaflow_core::model::{
+    ConnectionProfile, DiscoverySources, JobId, ProfileId, QueueLimits, RemotePath,
+    TransferDirection,
 };
+use quantaflow_core::{CoreApi, CoreConfig, CoreEngine, CoreError};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use tauri::State;
