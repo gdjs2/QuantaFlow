@@ -9,6 +9,10 @@ use thiserror::Error;
 use crate::model::{ConnectionProfile, Protocol, RemoteEntry, RemotePath, SftpBackend};
 
 pub mod ftp;
+pub mod sftp;
+pub use sftp::{
+    EmbeddedSftpBackend, OpenSshSftpBackend, SftpCredentialProvider, register_sftp_backends,
+};
 
 pub type ProtocolResult<T> = Result<T, ProtocolError>;
 
