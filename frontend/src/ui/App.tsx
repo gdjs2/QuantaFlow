@@ -71,11 +71,12 @@ export default function App() {
     return () => { active = false; };
   }, [selectedId, directory, directoryRevision]);
   useEffect(() => {
-    if (isTauri() || !jobs.some((job) => job.status === "queued" || job.status === "running")) return;
+    if (!jobs.some((job) => job.status === "queued" || job.status === "running")) return;
+    let active = true;
     const timer = window.setInterval(() => {
-      void client.listJobs().then(setJobs).catch((reason: unknown) => setError(reason instanceof Error ? reason.message : t("notice.loadFailed")));
+      void client.listJobs().then((currentJobs) => { if (active) setJobs(currentJobs); }).catch((reason: unknown) => { if (active) setError(reason instanceof Error ? reason.message : t("notice.loadFailed")); });
     }, 1500);
-    return () => window.clearInterval(timer);
+    return () => { active = false; window.clearInterval(timer); };
   }, [jobs]);
 
   function openTransfer(direction: TransferDirection, entry?: RemoteEntry) {
