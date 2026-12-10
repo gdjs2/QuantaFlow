@@ -3264,11 +3264,13 @@ dependencies = [
  "russh-sftp",
  "rustls-native-certs",
  "serde",
+ "serde_json",
  "suppaftp",
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
  "uuid",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
