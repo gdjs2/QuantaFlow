@@ -41,10 +41,13 @@ origins (default: the local Vite origins). Uploads are capped at 512 MiB by
 default.
 
 The CLI supports `profile list|create|delete`, `remote ls|mkdir|rename|delete`,
-`upload`, `download`, `jobs`, `cancel`, `queue-limit`, and `discover`. Password
-and SSH passphrase credential IDs are resolved by an injected credential
-provider in the core; this standalone binary currently has no credential-store
-integration, so password-authenticated profiles cannot connect.
+`upload`, `download`, `jobs`, `cancel`, `queue-limit`, and `discover`. Store a
+password or private-key passphrase in the operating system credential vault
+with `cargo run -p quantaflow-cli -- credential set <credential-id>` (or use
+`--stdin` for a secret supplied through standard input); use
+`credential delete <credential-id>` to remove it. Secrets are not written to
+profile files or included in command-line arguments. Linux vault availability
+depends on kernel-keyring support and the configured key expiry.
 
 ## Development checks
 
