@@ -17,12 +17,34 @@ browser-accessible UI.
   and interpolation variables are checked in CI.
 
 The browser UI does not invoke the CLI. Its HTTP service adapter is a transport
-boundary for remote deployments; desktop IPC and the future CLI use the core
-library directly.
+boundary for remote deployments; desktop IPC and the CLI use the core library
+directly.
 
-The current milestone establishes the workspace, core contracts, queue,
-frontend shell, and locale resources. Protocol implementations, discovery, and
-the standalone CLI/API service are subsequent work.
+# Headless CLI and browser service
+
+The `quantaflow-cli` binary and `quantaflow-server` service embed
+`quantaflow-core` directly. The CLI never starts another executable; the HTTP
+service adapts browser requests to the same in-process `CoreApi`.
+
+Run the service on loopback by default:
+
+```sh
+cargo run -p quantaflow-server -- 127.0.0.1:4179
+```
+
+The optional address argument controls the bind address. Binding to a
+non-loopback address requires `QUANTAFLOW_BEARER_TOKEN`. The service itself
+speaks plain HTTP, so a non-loopback deployment must also be placed behind a
+TLS-terminating reverse proxy; bearer authentication does not encrypt traffic.
+Set `QUANTAFLOW_CORS_ORIGINS` to a comma-separated list of exact allowed
+origins (default: the local Vite origins). Uploads are capped at 512 MiB by
+default.
+
+The CLI supports `profile list|create|delete`, `remote ls|mkdir|rename|delete`,
+`upload`, `download`, `jobs`, `cancel`, `queue-limit`, and `discover`. Password
+and SSH passphrase credential IDs are resolved by an injected credential
+provider in the core; this standalone binary currently has no credential-store
+integration, so password-authenticated profiles cannot connect.
 
 ## Development checks
 
