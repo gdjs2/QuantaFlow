@@ -5,9 +5,35 @@ import "./file-pane.css";
 export interface FilePaneEntry {
   name: string;
   path: string;
-  kind: "directory" | "file";
+  kind: "directory" | "file" | "symlink" | "other";
   size?: number;
   modifiedAt?: string | number | Date;
+}
+
+export interface FilePaneLabels {
+  ariaLabel: string;
+  currentDirectory: string;
+  name: string;
+  modified: string;
+  size: string;
+  kind: string;
+  search: string;
+  searchPlaceholder: string;
+  listView: string;
+  gridView: string;
+  loading: string;
+  noMatches: string;
+  actions: string;
+  closeActions: string;
+  folder: string;
+  file: string;
+  item: string;
+  items: string;
+  noActions: string;
+  download: string;
+  upload: string;
+  viewMode: string;
+  filesAndFolders: string;
 }
 
 export interface FilePaneColumn<T extends FilePaneEntry> {
@@ -47,6 +73,7 @@ export interface FilePaneProps<T extends FilePaneEntry> {
   className?: string;
   /** Initial display mode. Users can switch modes from the pane toolbar. */
   defaultView?: "list" | "grid";
+  labels: FilePaneLabels;
 }
 
 type SortState = { column: string; direction: "ascending" | "descending" };
@@ -54,9 +81,11 @@ type Breadcrumb = { label: string; path: string };
 
 function breadcrumbs(path: string): Breadcrumb[] {
   const normalized = path || "/";
+  const drive = /^([a-z]:)[\\/]/i.exec(normalized)?.[1];
   const absolute = /^[\\/]/.test(normalized);
-  const parts = normalized.split(/[\\/]+/).filter(Boolean);
-  const result: Breadcrumb[] = [{ label: absolute ? "/" : (parts.shift() ?? "/"), path: absolute ? "/" : "" }];
+  const parts = (drive ? normalized.slice(drive.length + 1) : normalized).split(/[\\/]+/).filter(Boolean);
+  const root = drive ? `${drive}\\` : absolute ? "/" : "";
+  const result: Breadcrumb[] = [{ label: drive ?? (absolute ? "/" : (parts.shift() ?? "/")), path: root }];
   let accumulated = result[0].path || result[0].label;
   for (const part of parts) {
     accumulated = accumulated === "/" ? `/${part}` : `${accumulated.replace(/[\\/]$/, "")}/${part}`;
@@ -81,12 +110,12 @@ function formatModified(value?: string | number | Date): string {
   return Number.isNaN(date.getTime()) ? String(value) : date.toLocaleString();
 }
 
-function defaultColumns<T extends FilePaneEntry>(): FilePaneColumn<T>[] {
+function defaultColumns<T extends FilePaneEntry>(labels: FilePaneLabels): FilePaneColumn<T>[] {
   return [
-    { id: "name", label: "Name", render: (entry) => entry.name, sortValue: (entry) => entry.name },
-    { id: "kind", label: "Type", render: (entry) => entry.kind === "directory" ? "Folder" : "File", sortValue: (entry) => entry.kind },
-    { id: "size", label: "Size", render: (entry) => entry.kind === "directory" ? "—" : formatSize(entry.size), sortValue: (entry) => entry.size, className: "file-pane-size" },
-    { id: "modified", label: "Modified", render: (entry) => formatModified(entry.modifiedAt), sortValue: (entry) => entry.modifiedAt instanceof Date ? entry.modifiedAt.getTime() : entry.modifiedAt, className: "file-pane-modified" },
+    { id: "name", label: labels.name, render: (entry) => entry.name, sortValue: (entry) => entry.name },
+    { id: "modified", label: labels.modified, render: (entry) => formatModified(entry.modifiedAt), sortValue: (entry) => entry.modifiedAt instanceof Date ? entry.modifiedAt.getTime() : entry.modifiedAt, className: "file-pane-modified" },
+    { id: "size", label: labels.size, render: (entry) => entry.kind === "directory" ? "—" : formatSize(entry.size), sortValue: (entry) => entry.size, className: "file-pane-size" },
+    { id: "kind", label: labels.kind, render: (entry) => entry.kind === "directory" ? labels.folder : labels.file, sortValue: (entry) => entry.kind },
   ];
 }
 
@@ -108,6 +137,7 @@ export function FilePane<T extends FilePaneEntry>({
   emptyMessage = "This folder is empty.",
   className = "",
   defaultView = "list",
+  labels,
 }: FilePaneProps<T>) {
   const [query, setQuery] = useState("");
   const [view, setView] = useState<"list" | "grid">(defaultView);
@@ -117,7 +147,7 @@ export function FilePane<T extends FilePaneEntry>({
   const menuRef = useRef<HTMLDivElement>(null);
   const menuTriggerRef = useRef<HTMLElement | null>(null);
   const activeSelectedPath = selectedPath === undefined ? internalSelectedPath : selectedPath;
-  const visibleColumns = useMemo(() => columns?.length ? columns : defaultColumns<T>(), [columns]);
+  const visibleColumns = useMemo(() => columns?.length ? columns : defaultColumns<T>(labels), [columns, labels]);
   const crumbs = useMemo(() => breadcrumbs(currentPath), [currentPath]);
   const sortedEntries = useMemo(() => {
     const needle = query.trim().toLocaleLowerCase();
@@ -183,14 +213,14 @@ export function FilePane<T extends FilePaneEntry>({
 
   function actionItems(entry: T): FilePaneAction<T>[] {
     const items = [...rowActions];
-    if (onDownload && entry.kind === "file") items.unshift({ id: "download", label: "Download" });
+    if (onDownload && entry.kind === "file") items.unshift({ id: "download", label: labels.download });
     return items.filter((action) => !action.disabled?.(entry));
   }
 
   return (
-    <section className={`file-pane ${className}`.trim()} aria-label="File browser">
+    <section className={`file-pane ${className}`.trim()} aria-label={labels.ariaLabel}>
       <header className="file-pane-toolbar">
-        <nav className="file-pane-breadcrumbs" aria-label="Current directory">
+        <nav className="file-pane-breadcrumbs" aria-label={labels.currentDirectory}>
           {crumbs.map((crumb, index) => (
             <span className="file-pane-crumb-wrap" key={`${crumb.path}:${index}`}>
               {index > 0 && <span className="file-pane-separator" aria-hidden="true">/</span>}
@@ -201,22 +231,22 @@ export function FilePane<T extends FilePaneEntry>({
         <div className="file-pane-controls">
           <label className="file-pane-search">
             <span aria-hidden="true">⌕</span>
-            <span className="file-pane-visually-hidden">Search files</span>
-            <input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search this folder" />
+            <span className="file-pane-visually-hidden">{labels.search}</span>
+            <input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder={labels.searchPlaceholder} />
           </label>
-          {onUpload && <button type="button" className="file-pane-button file-pane-upload" onClick={onUpload}>Upload</button>}
+          {onUpload && <button type="button" className="file-pane-button file-pane-upload" onClick={onUpload}>{labels.upload}</button>}
           {toolbarActions.map((action) => <button type="button" className="file-pane-button" key={action.id} onClick={() => onAction?.(action.id)}>{action.label}</button>)}
-          <div className="file-pane-view-toggle" role="group" aria-label="View mode">
-            <button type="button" aria-pressed={view === "list"} aria-label="List view" onClick={() => setView("list")}>☷</button>
-            <button type="button" aria-pressed={view === "grid"} aria-label="Grid view" onClick={() => setView("grid")}>▦</button>
+          <div className="file-pane-view-toggle" role="group" aria-label={labels.viewMode}>
+            <button type="button" aria-pressed={view === "list"} aria-label={labels.listView} onClick={() => setView("list")}>☷</button>
+            <button type="button" aria-pressed={view === "grid"} aria-label={labels.gridView} onClick={() => setView("grid")}>▦</button>
           </div>
         </div>
       </header>
 
       {loading ? (
-        <div className="file-pane-state" role="status"><span className="file-pane-spinner" aria-hidden="true" />Loading files…</div>
+        <div className="file-pane-state" role="status"><span className="file-pane-spinner" aria-hidden="true" />{labels.loading}</div>
       ) : sortedEntries.length === 0 ? (
-        <div className="file-pane-state" role="status">{query ? "No files match your search." : emptyMessage}</div>
+        <div className="file-pane-state" role="status">{query ? labels.noMatches : emptyMessage}</div>
       ) : view === "list" ? (
         <div className="file-pane-table-wrap">
           <table className="file-pane-table">
@@ -226,27 +256,27 @@ export function FilePane<T extends FilePaneEntry>({
             <tbody>{sortedEntries.map((entry) => <tr key={entry.path} className={activeSelectedPath === entry.path ? "is-selected" : ""} onContextMenu={(event) => openMenu(event, entry)}>
               {visibleColumns.map((column, index) => <td className={column.className} key={column.id}>
                 {index === 0 ? <button type="button" className="file-pane-entry-name" onClick={() => select(entry)} onDoubleClick={() => entry.kind === "directory" && onNavigate(entry)} onKeyDown={(event) => keyActivate(event, entry)} aria-current={activeSelectedPath === entry.path ? "true" : undefined}>
-                  <span className={`file-pane-icon ${entry.kind}`} aria-hidden="true">{entry.kind === "directory" ? "▰" : "▤"}</span><span>{column.render(entry)}</span>
+                  <span className={`file-pane-icon ${entry.kind}`} aria-hidden="true">{entry.kind === "directory" ? "▰" : entry.kind === "symlink" ? "↗" : "▤"}</span><span>{column.render(entry)}</span>
                 </button> : column.render(entry)}
               </td>)}
-              {canShowRowMenu && <td className="file-pane-action-cell">{actionItems(entry).length > 0 && <button type="button" className="file-pane-row-menu" aria-label={`Actions for ${entry.name}`} aria-haspopup="menu" onClick={(event) => { const rect = event.currentTarget.getBoundingClientRect(); menuTriggerRef.current = event.currentTarget; setMenu({ entry, x: Math.min(rect.right - 180, window.innerWidth - 220), y: Math.min(rect.bottom, window.innerHeight - 220) }); }}>•••</button>}</td>}
+              {canShowRowMenu && <td className="file-pane-action-cell">{actionItems(entry).length > 0 && <button type="button" className="file-pane-row-menu" aria-label={`${labels.actions}: ${entry.name}`} aria-haspopup="menu" onClick={(event) => { const rect = event.currentTarget.getBoundingClientRect(); menuTriggerRef.current = event.currentTarget; setMenu({ entry, x: Math.min(rect.right - 180, window.innerWidth - 220), y: Math.min(rect.bottom, window.innerHeight - 220) }); }}>•••</button>}</td>}
             </tr>)}</tbody>
           </table>
         </div>
       ) : (
-        <div className="file-pane-grid" role="list" aria-label="Files and folders">
+        <div className="file-pane-grid" role="list" aria-label={labels.filesAndFolders}>
           {sortedEntries.map((entry) => <button type="button" role="listitem" key={entry.path} className={`file-pane-card ${activeSelectedPath === entry.path ? "is-selected" : ""}`} onClick={() => select(entry)} onDoubleClick={() => entry.kind === "directory" && onNavigate(entry)} onKeyDown={(event) => keyActivate(event, entry)} onContextMenu={(event) => { menuTriggerRef.current = event.currentTarget; openMenu(event, entry); }}>
-            <span className={`file-pane-icon ${entry.kind}`} aria-hidden="true">{entry.kind === "directory" ? "▰" : "▤"}</span><span className="file-pane-card-name">{entry.name}</span><span className="file-pane-card-meta">{entry.kind === "directory" ? "Folder" : formatSize(entry.size)}</span>
+            <span className={`file-pane-icon ${entry.kind}`} aria-hidden="true">{entry.kind === "directory" ? "▰" : "▤"}</span><span className="file-pane-card-name">{entry.name}</span><span className="file-pane-card-meta">{entry.kind === "directory" ? labels.folder : formatSize(entry.size)}</span>
           </button>)}
         </div>
       )}
-      {!loading && <footer className="file-pane-footer"><span>{sortedEntries.length} {sortedEntries.length === 1 ? "item" : "items"}</span><span className="file-pane-path" title={currentPath}>{currentPath || "/"}</span></footer>}
+      {!loading && <footer className="file-pane-footer"><span>{sortedEntries.length} {sortedEntries.length === 1 ? labels.item : labels.items}</span><span className="file-pane-path" title={currentPath}>{currentPath || "/"}</span></footer>}
 
       {menu && <>
-        <button type="button" className="file-pane-menu-dismiss" aria-label="Close actions menu" onClick={dismissMenu} />
+        <button type="button" className="file-pane-menu-dismiss" aria-label={labels.closeActions} onClick={dismissMenu} />
         <div className="file-pane-context-menu" role="menu" ref={menuRef} style={{ left: menu.x, top: menu.y }} onKeyDown={(event) => { if (event.key === "Escape") dismissMenu(); }}>
           {actionItems(menu.entry).map((action) => <button type="button" role="menuitem" key={action.id} onClick={() => { if (action.id === "download") onDownload?.(menu.entry); else onAction?.(action.id, menu.entry); dismissMenu(); }}>{action.label}</button>)}
-          {!actionItems(menu.entry).length && <span className="file-pane-no-actions">No actions available</span>}
+          {!actionItems(menu.entry).length && <span className="file-pane-no-actions">{labels.noActions}</span>}
         </div>
       </>}
     </section>

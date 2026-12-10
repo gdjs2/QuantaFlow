@@ -22,7 +22,7 @@ export type ConnectionDialogLabel =
   | "authentication" | "password" | "privateKey" | "sshAgent" | "anonymous" | "passwordValue" | "privateKeyPath"
   | "browseKey" | "passphrase" | "advanced" | "remoteDirectory" | "sftpBackend" | "embedded" | "openssh"
   | "ftpsMode" | "auto" | "explicit" | "implicit" | "noDowngrade" | "opensshHelp"
-  | "requiredName" | "requiredHost" | "invalidPort" | "requiredKeyPath" | "cancel" | "save" | "saving";
+  | "requiredName" | "requiredHost" | "invalidPort" | "requiredKeyPath" | "discoverKeys" | "cancel" | "save" | "saving";
 
 export interface ConnectionDialogProps {
   open: boolean;
@@ -30,6 +30,7 @@ export interface ConnectionDialogProps {
   secrets: ConnectionDialogSecrets;
   busy?: boolean;
   keyPaths?: string[];
+  defaultSftpBackend?: SftpBackend;
   error?: string;
   labels: Record<ConnectionDialogLabel, string>;
   onChange: (profile: ConnectionProfile) => void;
@@ -42,7 +43,7 @@ export interface ConnectionDialogProps {
 
 type ValidationField = "name" | "host" | "port" | "keyPath";
 
-export function ConnectionDialog({ open, value, secrets, busy = false, keyPaths = [], error, labels, onChange, onSecretChange, onSubmit, onCancel, onDiscoverKeyPaths, onRequestKeyPath }: ConnectionDialogProps) {
+export function ConnectionDialog({ open, value, secrets, busy = false, keyPaths = [], defaultSftpBackend = "embedded", error, labels, onChange, onSecretChange, onSubmit, onCancel, onDiscoverKeyPaths, onRequestKeyPath }: ConnectionDialogProps) {
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [validation, setValidation] = useState<Partial<Record<ValidationField, string>>>({});
   if (!open) return null;
@@ -64,7 +65,7 @@ export function ConnectionDialog({ open, value, secrets, busy = false, keyPaths 
   };
   const chooseProtocol = (protocol: Protocol) => {
     const authentication: Authentication = protocol === "sftp" ? { kind: "ssh_agent" } : { kind: "anonymous" };
-    update({ protocol, authentication, sftpBackend: "embedded", ftpsMode: "auto", port: null });
+    update({ protocol, authentication, sftpBackend: defaultSftpBackend, ftpsMode: "auto", port: null });
     onSecretChange("password", ""); onSecretChange("passphrase", ""); setValidation({});
   };
   const chooseAuthentication = (kind: string) => {
@@ -82,6 +83,15 @@ export function ConnectionDialog({ open, value, secrets, busy = false, keyPaths 
     if (passphrase && value.authentication?.kind === "private_key" && !value.authentication.passphrase_credential_id) {
       updateAuthentication({ ...value.authentication, passphrase_credential_id: crypto.randomUUID() });
     }
+  };
+  const changeSftpBackend = (sftpBackend: SftpBackend) => {
+    let authentication = value.authentication;
+    if (sftpBackend === "openssh") {
+      if (authentication?.kind === "password") authentication = { kind: "ssh_agent" };
+      else if (authentication?.kind === "private_key") authentication = { ...authentication, passphrase_credential_id: null };
+      onSecretChange("password", ""); onSecretChange("passphrase", "");
+    }
+    update({ sftpBackend, authentication });
   };
   const pickKeyPath = async () => {
     if (!onRequestKeyPath) return;
@@ -109,7 +119,7 @@ export function ConnectionDialog({ open, value, secrets, busy = false, keyPaths 
         {value.protocol === "sftp" ? <>
           <label className="connection-dialog__field"><span>{labels.authentication}</span>
             <select value={value.authentication?.kind === "private_key" || value.authentication?.kind === "password" || value.authentication?.kind === "ssh_agent" ? value.authentication.kind : "ssh_agent"} onChange={(event) => chooseAuthentication(event.target.value)}>
-              <option value="password">{labels.password}</option><option value="private_key">{labels.privateKey}</option><option value="ssh_agent">{labels.sshAgent}</option>
+              {value.sftpBackend === "embedded" && <option value="password">{labels.password}</option>}<option value="private_key">{labels.privateKey}</option><option value="ssh_agent">{labels.sshAgent}</option>
             </select>
           </label>
           {value.authentication?.kind === "password" && <label className="connection-dialog__field"><span>{labels.passwordValue}</span><input type="password" autoComplete="new-password" value={secrets.password} onChange={(event) => onSecretChange("password", event.target.value)} /></label>}
@@ -120,7 +130,7 @@ export function ConnectionDialog({ open, value, secrets, busy = false, keyPaths 
               </span>{fieldError("keyPath")}
             </label>
             {keyPaths.length > 0 && <label className="connection-dialog__field"><span>{labels.privateKey}</span><select value="" onChange={(event) => { if (event.target.value && value.authentication?.kind === "private_key") updateAuthentication({ ...value.authentication, key_path: event.target.value }); }}><option value="" disabled>{labels.privateKeyPath}</option>{keyPaths.map((path) => <option key={path} value={path}>{path}</option>)}</select></label>}
-            <label className="connection-dialog__field"><span>{labels.passphrase}</span><input type="password" autoComplete="new-password" value={secrets.passphrase} onChange={(event) => changePassphrase(event.target.value)} /></label>
+            {value.sftpBackend === "embedded" && <label className="connection-dialog__field"><span>{labels.passphrase}</span><input type="password" autoComplete="new-password" value={secrets.passphrase} onChange={(event) => changePassphrase(event.target.value)} /></label>}
           </>}
         </> : <>
           <label className="connection-dialog__field"><span>{labels.authentication}</span><select value={value.authentication?.kind === "password" ? "password" : "anonymous"} onChange={(event) => chooseAuthentication(event.target.value)}><option value="anonymous">{labels.anonymous}</option><option value="password">{labels.password}</option></select></label>
@@ -132,7 +142,7 @@ export function ConnectionDialog({ open, value, secrets, busy = false, keyPaths 
         <button className="connection-dialog__disclosure" type="button" aria-expanded={advancedOpen} onClick={() => setAdvancedOpen((current) => !current)}><span aria-hidden="true">{advancedOpen ? "▾" : "▸"}</span>{labels.advanced}</button>
         {advancedOpen && <div className="connection-dialog__advanced-content">
           {value.protocol === "sftp" && <>
-            <label className="connection-dialog__field"><span>{labels.sftpBackend}</span><select value={value.sftpBackend} onChange={(event) => update({ sftpBackend: event.target.value as SftpBackend })}><option value="embedded">{labels.embedded}</option><option value="openssh">{labels.openssh}</option></select></label>
+            <label className="connection-dialog__field"><span>{labels.sftpBackend}</span><select value={value.sftpBackend} onChange={(event) => changeSftpBackend(event.target.value as SftpBackend)}><option value="embedded">{labels.embedded}</option><option value="openssh">{labels.openssh}</option></select></label>
             {value.sftpBackend === "openssh" && <p className="connection-dialog__help">{labels.opensshHelp}</p>}
           </>}
           {value.protocol === "ftps" && <>
@@ -140,7 +150,7 @@ export function ConnectionDialog({ open, value, secrets, busy = false, keyPaths 
             <p className="connection-dialog__help" role="note">{labels.noDowngrade}</p>
           </>}
           <label className="connection-dialog__field"><span>{labels.remoteDirectory}</span><input value={value.initialRemoteDirectory ?? "/"} onChange={(event) => update({ initialRemoteDirectory: event.target.value })} /></label>
-          {onDiscoverKeyPaths && value.protocol === "sftp" && <button className="connection-dialog__text-button" type="button" onClick={() => void onDiscoverKeyPaths()}>{labels.browseKey}</button>}
+          {onDiscoverKeyPaths && value.protocol === "sftp" && <button className="connection-dialog__text-button" type="button" onClick={() => void onDiscoverKeyPaths()}>{labels.discoverKeys}</button>}
         </div>}
       </section>
 
