@@ -1,0 +1,58 @@
+.connection-dialog-backdrop {
+  --connection-dialog-ink: var(--ink, #1b2635);
+  --connection-dialog-muted: var(--muted, #7b8796);
+  --connection-dialog-line: var(--line, #e9edf1);
+  --connection-dialog-accent: var(--green, #278466);
+  position: fixed;
+  z-index: 20;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 18px;
+  overflow-y: auto;
+  background: rgb(20 34 49 / 52%);
+  color: var(--connection-dialog-ink);
+}
+
+.connection-dialog {
+  width: min(560px, 100%);
+  max-height: calc(100vh - 36px);
+  overflow-y: auto;
+  padding: 22px;
+  border: 1px solid var(--connection-dialog-line);
+  border-radius: 13px;
+  background: var(--surface, #fff);
+  box-shadow: 0 18px 60px rgb(16 29 44 / 25%);
+}
+
+.connection-dialog__heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 18px; }
+.connection-dialog__heading h2 { margin: 0; color: var(--connection-dialog-ink); font: 700 18px var(--heading-font, "Manrope", sans-serif); }
+.connection-dialog__close { width: 32px; height: 32px; border: 0; border-radius: 6px; background: transparent; color: var(--connection-dialog-muted); font: inherit; font-size: 22px; cursor: pointer; }
+.connection-dialog__close:hover { background: var(--surface-muted, #f5f7f8); }
+.connection-dialog__common { display: grid; gap: 14px; }
+.connection-dialog__grid { display: grid; grid-template-columns: 1fr 1fr; gap: 13px; }
+.connection-dialog__field { display: grid; align-content: start; gap: 6px; color: var(--text-muted, #536171); font-size: 12px; font-weight: 600; }
+.connection-dialog__field input, .connection-dialog__field select { width: 100%; min-width: 0; min-height: 38px; padding: 8px 10px; border: 1px solid var(--input-border, #dce3e7); border-radius: 7px; background: var(--input-surface, #fff); color: var(--connection-dialog-ink); font: inherit; font-size: 13px; }
+.connection-dialog__field input:focus-visible, .connection-dialog__field select:focus-visible, .connection-dialog button:focus-visible { outline: 3px solid var(--focus-ring, #82cdb1); outline-offset: 2px; }
+.connection-dialog__field input[aria-invalid="true"] { border-color: var(--danger, #ae5149); }
+.connection-dialog__field-error { color: var(--danger, #a3463d); font-size: 11px; font-weight: 500; }
+.connection-dialog__key-row { display: flex; gap: 7px; }
+.connection-dialog__key-row input { min-width: 0; flex: 1; }
+.connection-dialog__advanced { margin-top: 17px; padding-top: 14px; border-top: 1px solid var(--connection-dialog-line); }
+.connection-dialog__disclosure { display: flex; align-items: center; gap: 8px; padding: 0; border: 0; background: transparent; color: var(--connection-dialog-ink); font: inherit; font-size: 13px; font-weight: 650; text-align: left; cursor: pointer; }
+.connection-dialog__disclosure > span { color: var(--connection-dialog-muted); }
+.connection-dialog__advanced-content { display: grid; gap: 13px; padding-top: 15px; }
+.connection-dialog__help { margin: -5px 0 0; color: var(--connection-dialog-muted); font-size: 11px; line-height: 1.5; }
+.connection-dialog__text-button { justify-self: start; padding: 0; border: 0; background: transparent; color: var(--connection-dialog-accent); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
+.connection-dialog__error { margin: 15px 0 0; padding: 10px 12px; border: 1px solid var(--danger-border, #f0cfcb); border-radius: 7px; background: var(--danger-surface, #fff5f4); color: var(--danger, #a3463d); font-size: 12px; overflow-wrap: anywhere; }
+.connection-dialog__actions { display: flex; justify-content: flex-end; gap: 9px; margin-top: 19px; padding-top: 15px; border-top: 1px solid var(--connection-dialog-line); }
+.connection-dialog__actions button, .connection-dialog__key-row button { min-height: 36px; padding: 8px 13px; border-radius: 7px; font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
+.connection-dialog__primary { border: 1px solid var(--connection-dialog-accent); background: var(--connection-dialog-accent); color: #fff; }
+.connection-dialog__secondary { border: 1px solid var(--connection-dialog-line); background: var(--surface, #fff); color: var(--text-muted, #536171); }
+.connection-dialog button:disabled { cursor: not-allowed; opacity: .6; }
+
+@media (max-width: 520px) {
+  .connection-dialog-backdrop { padding: 10px; }
+  .connection-dialog { max-height: calc(100vh - 20px); padding: 17px; }
+  .connection-dialog__grid { grid-template-columns: 1fr; }
+}
