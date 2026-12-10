@@ -16,3 +16,4 @@ quantaflow-core = { path = "../core" }
 serde_json.workspace = true
 tokio.workspace = true
 rpassword = "7.5.5"
+uuid.workspace = true

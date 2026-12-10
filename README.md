@@ -49,6 +49,26 @@ with `cargo run -p quantaflow-cli -- credential set <credential-id>` (or use
 profile files or included in command-line arguments. Linux vault availability
 depends on kernel-keyring support and the configured key expiry.
 
+`profile create <name> <host>` accepts `--protocol sftp|ftp|ftps`,
+`--username`, and `--port`. Defaults are SFTP with the embedded backend and
+SSH agent, FTP with anonymous auth, and FTPS auto mode with anonymous auth.
+Choose `--auth password|private-key|ssh-agent|anonymous`; password auth
+generates a credential ID unless `--credential-id` is provided. Private-key
+auth requires `--key-path`; add `--store-passphrase` to generate a vault ID or
+provide an existing one with `--passphrase-credential-id`. The created JSON
+lists IDs to populate with `credential set`. SFTP accepts
+`--sftp-backend embedded|openssh`; FTPS accepts `--ftps-mode auto|explicit|implicit`.
+Invalid authentication/protocol and backend/protocol combinations are rejected
+by profile validation before saving.
+
+For example, create a password-authenticated FTP profile, then store its
+secret using the ID printed in the profile result:
+
+```sh
+cargo run -p quantaflow-cli -- profile create ftp-prod ftp.example.com --protocol ftp --username deploy --auth password
+cargo run -p quantaflow-cli -- credential set <credential-id>
+```
+
 ## Development checks
 
 ```sh

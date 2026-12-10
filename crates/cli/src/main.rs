@@ -3,7 +3,10 @@ use std::{path::PathBuf, sync::Arc};
 use clap::{Parser, Subcommand, ValueEnum};
 use quantaflow_core::{
     CoreApi, CoreConfig, CoreEngine,
-    model::{ConnectionProfile, Protocol, RemotePath, TransferDirection},
+    model::{
+        Authentication, ConnectionProfile, FtpsMode, Protocol, RemotePath, SftpBackend,
+        TransferDirection,
+    },
 };
 
 #[derive(Parser)]
@@ -76,6 +79,27 @@ enum ProfileCommand {
         port: Option<u16>,
         #[arg(long)]
         username: Option<String>,
+        /// Authentication method (defaults to ssh-agent for SFTP, anonymous otherwise).
+        #[arg(long, value_enum)]
+        auth: Option<AuthArg>,
+        /// Password credential ID; generated automatically for password auth if omitted.
+        #[arg(long, requires = "auth")]
+        credential_id: Option<String>,
+        /// Private-key path; required for --auth private-key.
+        #[arg(long)]
+        key_path: Option<PathBuf>,
+        /// Existing vault ID for an encrypted key's passphrase.
+        #[arg(long, conflicts_with = "store_passphrase")]
+        passphrase_credential_id: Option<String>,
+        /// Generate and include a vault ID for a private-key passphrase.
+        #[arg(long)]
+        store_passphrase: bool,
+        /// SFTP implementation (defaults to embedded); only valid with SFTP.
+        #[arg(long, value_enum)]
+        sftp_backend: Option<SftpBackendArg>,
+        /// FTPS mode (defaults to auto); only valid with FTPS.
+        #[arg(long, value_enum)]
+        ftps_mode: Option<FtpsModeArg>,
     },
     Delete {
         profile_id: String,
@@ -109,6 +133,46 @@ enum ProtocolArg {
     Sftp,
     Ftp,
     Ftps,
+}
+
+#[derive(Clone, Copy, Debug, ValueEnum)]
+enum AuthArg {
+    Password,
+    PrivateKey,
+    SshAgent,
+    Anonymous,
+}
+
+#[derive(Clone, Copy, Debug, ValueEnum)]
+enum SftpBackendArg {
+    Embedded,
+    Openssh,
+}
+
+#[derive(Clone, Copy, Debug, ValueEnum)]
+enum FtpsModeArg {
+    Auto,
+    Explicit,
+    Implicit,
+}
+
+impl From<SftpBackendArg> for SftpBackend {
+    fn from(value: SftpBackendArg) -> Self {
+        match value {
+            SftpBackendArg::Embedded => Self::Embedded,
+            SftpBackendArg::Openssh => Self::OpenSsh,
+        }
+    }
+}
+
+impl From<FtpsModeArg> for FtpsMode {
+    fn from(value: FtpsModeArg) -> Self {
+        match value {
+            FtpsModeArg::Auto => Self::Auto,
+            FtpsModeArg::Explicit => Self::Explicit,
+            FtpsModeArg::Implicit => Self::Implicit,
+        }
+    }
 }
 impl From<ProtocolArg> for Protocol {
     fn from(value: ProtocolArg) -> Self {
@@ -169,13 +233,31 @@ async fn execute(
                     protocol,
                     port,
                     username,
+                    auth,
+                    credential_id,
+                    key_path,
+                    passphrase_credential_id,
+                    store_passphrase,
+                    sftp_backend,
+                    ftps_mode,
                 },
         } => {
-            let mut profile = ConnectionProfile::new(name, protocol.into(), host);
-            profile.port = port;
-            profile.username = username;
+            let (profile, credential_ids_to_set) = build_profile(
+                name,
+                host,
+                protocol,
+                port,
+                username,
+                auth,
+                credential_id,
+                key_path,
+                passphrase_credential_id,
+                store_passphrase,
+                sftp_backend,
+                ftps_mode,
+            )?;
             core.save_profile(profile.clone()).await?;
-            serde_json::to_value(profile)?
+            serde_json::json!({"profile":profile,"credential_ids_to_set":credential_ids_to_set})
         }
         Command::Profile {
             command: ProfileCommand::Delete { profile_id },
@@ -255,6 +337,104 @@ async fn execute(
     Ok(output)
 }
 
+#[allow(clippy::too_many_arguments)]
+fn build_profile(
+    name: String,
+    host: String,
+    protocol: ProtocolArg,
+    port: Option<u16>,
+    username: Option<String>,
+    auth: Option<AuthArg>,
+    credential_id: Option<String>,
+    key_path: Option<PathBuf>,
+    passphrase_credential_id: Option<String>,
+    store_passphrase: bool,
+    sftp_backend: Option<SftpBackendArg>,
+    ftps_mode: Option<FtpsModeArg>,
+) -> Result<(ConnectionProfile, Vec<String>), Box<dyn std::error::Error>> {
+    let protocol: Protocol = protocol.into();
+    if sftp_backend.is_some() && protocol != Protocol::Sftp {
+        return Err("--sftp-backend is only valid with --protocol sftp".into());
+    }
+    if ftps_mode.is_some() && protocol != Protocol::Ftps {
+        return Err("--ftps-mode is only valid with --protocol ftps".into());
+    }
+    let auth = auth.unwrap_or(match protocol {
+        Protocol::Sftp => AuthArg::SshAgent,
+        Protocol::Ftp | Protocol::Ftps => AuthArg::Anonymous,
+    });
+    let mut profile = ConnectionProfile::new(name, protocol, host);
+    profile.port = port;
+    profile.username = username;
+    profile.sftp_backend = sftp_backend.unwrap_or(SftpBackendArg::Embedded).into();
+    profile.ftps_mode = ftps_mode.unwrap_or(FtpsModeArg::Auto).into();
+    let mut credential_ids_to_set = Vec::new();
+
+    match auth {
+        AuthArg::Password => {
+            if key_path.is_some() || passphrase_credential_id.is_some() || store_passphrase {
+                return Err("password auth does not accept key or passphrase options".into());
+            }
+            if profile.username.as_deref().is_none_or(str::is_empty) {
+                return Err("password auth requires --username".into());
+            }
+            let id = credential_id.unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
+            if id.trim().is_empty() {
+                return Err("credential IDs cannot be empty".into());
+            }
+            profile.authentication = Some(Authentication::Password {
+                credential_id: id.clone(),
+            });
+            credential_ids_to_set.push(id);
+        }
+        AuthArg::PrivateKey => {
+            if credential_id.is_some() {
+                return Err("use --passphrase-credential-id for a private-key passphrase".into());
+            }
+            let key_path = key_path.ok_or("private-key auth requires --key-path")?;
+            let passphrase_id = match (passphrase_credential_id, store_passphrase) {
+                (Some(_), true) => {
+                    return Err("choose an existing passphrase ID or --store-passphrase".into());
+                }
+                (Some(id), false) => Some(id),
+                (None, true) => Some(uuid::Uuid::new_v4().to_string()),
+                (None, false) => None,
+            };
+            if let Some(id) = &passphrase_id {
+                if id.trim().is_empty() {
+                    return Err("credential IDs cannot be empty".into());
+                }
+                credential_ids_to_set.push(id.clone());
+            }
+            profile.authentication = Some(Authentication::PrivateKey {
+                key_path,
+                passphrase_credential_id: passphrase_id,
+            });
+        }
+        AuthArg::SshAgent => {
+            if credential_id.is_some()
+                || key_path.is_some()
+                || passphrase_credential_id.is_some()
+                || store_passphrase
+            {
+                return Err("ssh-agent auth does not accept credential or key options".into());
+            }
+            profile.authentication = Some(Authentication::SshAgent);
+        }
+        AuthArg::Anonymous => {
+            if credential_id.is_some()
+                || key_path.is_some()
+                || passphrase_credential_id.is_some()
+                || store_passphrase
+            {
+                return Err("anonymous auth does not accept credential or key options".into());
+            }
+            profile.authentication = Some(Authentication::Anonymous);
+        }
+    }
+    Ok((profile, credential_ids_to_set))
+}
+
 fn parse_id<T: std::str::FromStr>(value: &str) -> Result<T, Box<dyn std::error::Error>>
 where
     T::Err: std::error::Error + 'static,
@@ -265,7 +445,7 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
-    use quantaflow_core::InMemoryCore;
+    use quantaflow_core::{InMemoryCore, model::SftpBackend};
 
     #[tokio::test]
     async fn cli_remote_and_queue_commands_call_core_api() {
@@ -299,5 +479,165 @@ mod tests {
         let listed = execute(&core, Command::Jobs).await.unwrap();
         assert_eq!(listed.as_array().unwrap().len(), 1);
         assert_eq!(listed[0]["id"], job.id.to_string());
+    }
+
+    #[tokio::test]
+    async fn profile_create_builds_password_profile_and_reports_generated_vault_id() {
+        let core = InMemoryCore::default();
+        let args = Args::try_parse_from([
+            "quantaflow",
+            "profile",
+            "create",
+            "ftp-main",
+            "ftp.example",
+            "--protocol",
+            "ftp",
+            "--username",
+            "deploy",
+            "--auth",
+            "password",
+        ])
+        .unwrap();
+        let output = execute(&core, args.command).await.unwrap();
+        let id = output["profile"]["authentication"]["credential_id"]
+            .as_str()
+            .unwrap();
+        assert!(uuid::Uuid::parse_str(id).is_ok());
+        assert_eq!(output["credential_ids_to_set"][0], id);
+        let saved = core.list_profiles().await.unwrap();
+        assert_eq!(saved.len(), 1);
+        assert_eq!(
+            saved[0].authentication,
+            Some(Authentication::Password {
+                credential_id: id.into()
+            })
+        );
+    }
+
+    #[tokio::test]
+    async fn profile_create_supports_key_passphrase_and_backend_options() {
+        let core = InMemoryCore::default();
+        let args = Args::try_parse_from([
+            "quantaflow",
+            "profile",
+            "create",
+            "ssh-main",
+            "ssh.example",
+            "--auth",
+            "private-key",
+            "--key-path",
+            "/home/user/.ssh/id_ed25519",
+            "--store-passphrase",
+            "--sftp-backend",
+            "openssh",
+        ])
+        .unwrap();
+        let output = execute(&core, args.command).await.unwrap();
+        let id = output["profile"]["authentication"]["passphrase_credential_id"]
+            .as_str()
+            .unwrap();
+        assert!(uuid::Uuid::parse_str(id).is_ok());
+        assert_eq!(output["credential_ids_to_set"][0], id);
+        let saved = core.list_profiles().await.unwrap();
+        assert_eq!(saved[0].sftp_backend, SftpBackend::OpenSsh);
+    }
+
+    #[tokio::test]
+    async fn defaults_and_core_profile_validation_reject_incompatible_auth() {
+        let core = InMemoryCore::default();
+        let ftp_args = Args::try_parse_from([
+            "quantaflow",
+            "profile",
+            "create",
+            "ftp",
+            "ftp.example",
+            "--protocol",
+            "ftp",
+        ])
+        .unwrap();
+        let ftp = execute(&core, ftp_args.command).await.unwrap();
+        assert_eq!(ftp["profile"]["authentication"]["kind"], "anonymous");
+
+        let sftp_args =
+            Args::try_parse_from(["quantaflow", "profile", "create", "ssh", "ssh.example"])
+                .unwrap();
+        let sftp = execute(&core, sftp_args.command).await.unwrap();
+        assert_eq!(sftp["profile"]["authentication"]["kind"], "ssh_agent");
+        assert_eq!(sftp["profile"]["sftp_backend"], "embedded");
+
+        let ftps_args = Args::try_parse_from([
+            "quantaflow",
+            "profile",
+            "create",
+            "ftps",
+            "ftps.example",
+            "--protocol",
+            "ftps",
+        ])
+        .unwrap();
+        let ftps = execute(&core, ftps_args.command).await.unwrap();
+        assert_eq!(ftps["profile"]["authentication"]["kind"], "anonymous");
+        assert_eq!(ftps["profile"]["ftps_mode"], "auto");
+
+        let invalid = Args::try_parse_from([
+            "quantaflow",
+            "profile",
+            "create",
+            "bad",
+            "host",
+            "--auth",
+            "anonymous",
+        ])
+        .unwrap();
+        assert!(execute(&core, invalid.command).await.is_err());
+        assert_eq!(core.list_profiles().await.unwrap().len(), 3);
+    }
+
+    #[tokio::test]
+    async fn profile_create_preserves_caller_supplied_credential_ids() {
+        let core = InMemoryCore::default();
+        let ftp = Args::try_parse_from([
+            "quantaflow",
+            "profile",
+            "create",
+            "ftp",
+            "ftp.example",
+            "--protocol",
+            "ftp",
+            "--username",
+            "deploy",
+            "--auth",
+            "password",
+            "--credential-id",
+            "ftp-vault-id",
+        ])
+        .unwrap();
+        let output = execute(&core, ftp.command).await.unwrap();
+        assert_eq!(
+            output["profile"]["authentication"]["credential_id"],
+            "ftp-vault-id"
+        );
+        assert_eq!(output["credential_ids_to_set"][0], "ftp-vault-id");
+
+        let ssh = Args::try_parse_from([
+            "quantaflow",
+            "profile",
+            "create",
+            "ssh",
+            "ssh.example",
+            "--auth",
+            "private-key",
+            "--key-path",
+            "/keys/id",
+            "--passphrase-credential-id",
+            "ssh-key-vault-id",
+        ])
+        .unwrap();
+        let output = execute(&core, ssh.command).await.unwrap();
+        assert_eq!(
+            output["profile"]["authentication"]["passphrase_credential_id"],
+            "ssh-key-vault-id"
+        );
+        assert_eq!(output["credential_ids_to_set"][0], "ssh-key-vault-id");
     }
 }
