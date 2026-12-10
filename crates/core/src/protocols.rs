@@ -8,6 +8,8 @@ use thiserror::Error;
 
 use crate::model::{ConnectionProfile, Protocol, RemoteEntry, RemotePath, SftpBackend};
 
+pub mod ftp;
+
 pub type ProtocolResult<T> = Result<T, ProtocolError>;
 
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
