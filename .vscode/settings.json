@@ -1,0 +1,8 @@
+{
+  "remote.portsAttributes": {
+    "1420": {
+      "label": "QuantaFlow GUI preview",
+      "onAutoForward": "openPreview"
+    }
+  }
+}
