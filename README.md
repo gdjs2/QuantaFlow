@@ -58,8 +58,10 @@ auth requires `--key-path`; add `--store-passphrase` to generate a vault ID or
 provide an existing one with `--passphrase-credential-id`. The created JSON
 lists IDs to populate with `credential set`. SFTP accepts
 `--sftp-backend embedded|openssh`; FTPS accepts `--ftps-mode auto|explicit|implicit`.
-Invalid authentication/protocol and backend/protocol combinations are rejected
-by profile validation before saving.
+OpenSSH SFTP rejects password auth and vault-backed key passphrases; load
+encrypted keys into `ssh-agent` before using that backend. Invalid
+authentication/protocol and backend/protocol combinations are rejected by
+profile validation before saving.
 
 For example, create a password-authenticated FTP profile, then store its
 secret using the ID printed in the profile result:

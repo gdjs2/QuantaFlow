@@ -370,6 +370,18 @@ fn build_profile(
     profile.ftps_mode = ftps_mode.unwrap_or(FtpsModeArg::Auto).into();
     let mut credential_ids_to_set = Vec::new();
 
+    if profile.sftp_backend == SftpBackend::OpenSsh {
+        match auth {
+            AuthArg::Password => {
+                return Err("the OpenSSH backend does not support password auth; use the embedded backend or ssh-agent".into());
+            }
+            AuthArg::PrivateKey if passphrase_credential_id.is_some() || store_passphrase => {
+                return Err("the OpenSSH backend cannot read passphrases from the credential vault; load the encrypted key into ssh-agent".into());
+            }
+            _ => {}
+        }
+    }
+
     match auth {
         AuthArg::Password => {
             if key_path.is_some() || passphrase_credential_id.is_some() || store_passphrase {
@@ -528,8 +540,6 @@ mod tests {
             "--key-path",
             "/home/user/.ssh/id_ed25519",
             "--store-passphrase",
-            "--sftp-backend",
-            "openssh",
         ])
         .unwrap();
         let output = execute(&core, args.command).await.unwrap();
@@ -539,7 +549,7 @@ mod tests {
         assert!(uuid::Uuid::parse_str(id).is_ok());
         assert_eq!(output["credential_ids_to_set"][0], id);
         let saved = core.list_profiles().await.unwrap();
-        assert_eq!(saved[0].sftp_backend, SftpBackend::OpenSsh);
+        assert_eq!(saved[0].sftp_backend, SftpBackend::Embedded);
     }
 
     #[tokio::test]
@@ -639,5 +649,42 @@ mod tests {
             "ssh-key-vault-id"
         );
         assert_eq!(output["credential_ids_to_set"][0], "ssh-key-vault-id");
+    }
+
+    #[tokio::test]
+    async fn openssh_backend_rejects_password_and_vault_passphrases() {
+        let core = InMemoryCore::default();
+        for extra in [
+            vec!["--auth", "password", "--username", "deploy"],
+            vec![
+                "--auth",
+                "private-key",
+                "--key-path",
+                "/keys/id",
+                "--store-passphrase",
+            ],
+            vec![
+                "--auth",
+                "private-key",
+                "--key-path",
+                "/keys/id",
+                "--passphrase-credential-id",
+                "vault-id",
+            ],
+        ] {
+            let mut argv = vec![
+                "quantaflow",
+                "profile",
+                "create",
+                "ssh",
+                "ssh.example",
+                "--sftp-backend",
+                "openssh",
+            ];
+            argv.extend(extra);
+            let args = Args::try_parse_from(argv).unwrap();
+            assert!(execute(&core, args.command).await.is_err());
+        }
+        assert!(core.list_profiles().await.unwrap().is_empty());
     }
 }
