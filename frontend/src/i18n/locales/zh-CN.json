@@ -45,7 +45,18 @@
     "edit": "编辑 {{name}}",
     "delete": "删除 {{name}}",
     "deleteTitle": "删除连接？",
-    "deleteConfirm": "确定删除 {{name}} 吗？此操作无法撤销。"
+    "deleteConfirm": "确定删除 {{name}} 吗？此操作无法撤销。",
+    "discoveryPaths": "其他 SSH 路径",
+    "discoveryPathsHelp": "添加要用于发现主机的 SSH 配置文件和私钥路径。",
+    "sshConfigPath": "SSH 配置文件路径",
+    "sshKeyPath": "私钥路径",
+    "addSshConfigPath": "添加 SSH 配置文件路径",
+    "addSshKeyPath": "添加私钥路径",
+    "removeSshConfigPath": "移除 SSH 配置文件路径 {{path}}",
+    "removeSshKeyPath": "移除私钥路径 {{path}}",
+    "discoveredHosts": "已发现的主机（{{count}}）",
+    "saveDiscovered": "将 {{name}} 保存为连接",
+    "discoveredSaved": "已将 {{name}} 保存为 SFTP 连接。"
   },
   "protocol": {
     "sftp": "SFTP",
@@ -85,8 +96,18 @@
     "uploadTitle": "加入上传任务",
     "downloadTitle": "加入下载任务",
     "localPath": "本地文件路径",
-    "pathHelp": "输入此设备和远程服务器上的路径。",
-    "pathPlaceholder": "~/Documents/report.csv"
+    "pathHelp": "选择此设备上的路径并设置远程路径。",
+    "pathPlaceholder": "~/Documents/report.csv",
+    "desktopPathHelp": "选择本地文件或保存位置，然后设置远程路径。",
+    "browserPathHelp": "选择要上传的文件或输入远程路径。下载由浏览器保存。",
+    "localFile": "要上传的文件",
+    "chooseFile": "选择文件",
+    "chooseUploadFile": "选择要上传的本地文件",
+    "noFileSelected": "尚未选择文件",
+    "chooseLocation": "选择位置",
+    "chooseSaveLocation": "选择下载文件的保存位置",
+    "noSaveLocation": "尚未选择保存位置",
+    "selectUploadFile": "请选择要上传的文件。"
   },
   "queue": {
     "title": "传输队列",
@@ -131,6 +152,8 @@
     "discoveryFailed": "主机发现失败。",
     "saveProfileFailed": "无法保存连接。",
     "deleteProfileFailed": "无法删除连接。",
-    "concurrencyFailed": "无法更新队列并发数。"
+    "concurrencyFailed": "无法更新队列并发数。",
+    "filePickerFailed": "无法打开文件选择器。",
+    "discoveryExtraPathsUnsupported": "此桌面版本暂不支持使用其他 SSH 路径进行发现。请移除其他路径，以使用默认 SSH 配置进行发现。"
   }
 }

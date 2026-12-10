@@ -1,4 +1,4 @@
-import type { ConnectionProfile, DiscoveredHost, RemoteEntry, TransferClient, TransferDirection, TransferJob } from "./types";
+import type { ConnectionProfile, DiscoveryOptions, RemoteEntry, TransferClient, TransferDirection, TransferJob, UploadSource } from "./types";
 
 interface WireProfile extends Omit<ConnectionProfile, "sftpBackend" | "ftpsMode" | "initialRemoteDirectory"> {
   sftp_backend: ConnectionProfile["sftpBackend"];
@@ -7,6 +7,7 @@ interface WireProfile extends Omit<ConnectionProfile, "sftpBackend" | "ftpsMode"
 }
 interface WireEntry { name: string; path: string; kind: RemoteEntry["kind"]; size_bytes: number | null; modified_unix_seconds: number | null }
 interface WireJob { id: string; request: { profile_id: string; direction: TransferDirection; local_path: string; remote_path: string }; state: { state: TransferJob["status"]; detail?: string }; progress: { bytes_transferred: number; total_bytes: number | null } }
+interface WireHost { alias: string; hostname: string; port: number | null; username: string | null; identity_files?: string[]; identityFiles?: string[]; source_file?: string; sourceFile?: string }
 
 const fromWireProfile = (profile: WireProfile): ConnectionProfile => ({ ...profile, sftpBackend: profile.sftp_backend, ftpsMode: profile.ftps_mode, initialRemoteDirectory: profile.initial_remote_directory });
 const toWireProfile = (profile: ConnectionProfile): WireProfile => ({
@@ -25,14 +26,21 @@ const fromWireJob = (job: WireJob): TransferJob => ({
 
 /** Browser-mode adapter. The HTTP service calls the same Rust core in-process. */
 export class HttpTransferClient implements TransferClient {
+  private readonly scheduledDownloads = new Set<string>();
+  private readonly savedDownloads = new Set<string>();
+  private readonly pendingDownloads = new Set<string>();
   constructor(private readonly baseUrl: string, private readonly token?: string) {}
+
+  private get headers(): Record<string, string> {
+    return this.token ? { authorization: `Bearer ${this.token}` } : {};
+  }
 
   private async request<T>(operation: string, payload?: Record<string, unknown>): Promise<T> {
     const response = await fetch(`${this.baseUrl.replace(/\/$/, "")}/api/v1/core/${operation}`, {
       method: "POST",
       headers: {
         "content-type": "application/json",
-        ...(this.token ? { authorization: `Bearer ${this.token}` } : {}),
+        ...this.headers,
       },
       body: JSON.stringify(payload ?? {}),
     });
@@ -52,20 +60,74 @@ export class HttpTransferClient implements TransferClient {
     return this.request<void>("delete_profile", { profile_id: profileId });
   }
 
-  discoverHosts() {
-    return this.request<DiscoveredHost[]>("discover_hosts");
+  discoverHosts(options?: DiscoveryOptions) {
+    return this.request<WireHost[]>("discover_hosts", options ? {
+      extra_config_paths: options.extraConfigPaths, extra_key_paths: options.extraKeyPaths,
+    } : {}).then((hosts) => hosts.map((host) => ({
+      alias: host.alias, hostname: host.hostname, port: host.port, username: host.username,
+      identityFiles: host.identity_files ?? host.identityFiles ?? [], sourceFile: host.source_file ?? host.sourceFile ?? "",
+    })));
   }
 
   listDirectory(profileId: string, path: string) {
     return this.request<WireEntry[]>("remote/list", { profileId, path }).then((items) => items.map((item) => ({ name: item.name, path: item.path, kind: item.kind, size: item.size_bytes ?? undefined, modifiedAt: item.modified_unix_seconds ? new Date(item.modified_unix_seconds * 1000).toISOString() : undefined })));
   }
 
-  enqueueTransfer(profileId: string, localPath: string, remotePath: string, direction: TransferDirection) {
-    return this.request<WireJob>("enqueue_transfer", { profile_id: profileId, local_path: localPath, remote_path: remotePath, direction }).then(fromWireJob);
+  async enqueueUpload(profileId: string, source: UploadSource, remotePath: string) {
+    if (source.kind !== "browser-file") throw new Error("Browser uploads require a selected file.");
+    // Browser service transfer contract: multipart POST /api/v1/transfers with
+    // profileId, direction=upload, remotePath and the selected browser file.
+    const body = new FormData();
+    body.set("profileId", profileId);
+    body.set("direction", "upload");
+    body.set("remotePath", remotePath);
+    body.set("file", source.file, source.file.name);
+    const response = await fetch(`${this.baseUrl.replace(/\/$/, "")}/api/v1/transfers`, {
+      method: "POST", headers: this.headers, body,
+    });
+    if (!response.ok) throw new Error(`Service request failed (${response.status})`);
+    return fromWireJob(await response.json() as WireJob);
   }
 
-  listJobs() {
-    return this.request<WireJob[]>("list_jobs").then((jobs) => jobs.map(fromWireJob));
+  async enqueueDownload(profileId: string, remotePath: string) {
+    // Browser downloads omit a local path; the completed job is fetched as a
+    // Blob from GET /api/v1/transfers/{jobId}/download and saved by the browser.
+    const response = await fetch(`${this.baseUrl.replace(/\/$/, "")}/api/v1/transfers`, {
+      method: "POST", headers: { "content-type": "application/json", ...this.headers },
+      body: JSON.stringify({ profileId, direction: "download", remotePath }),
+    });
+    if (!response.ok) throw new Error(`Service request failed (${response.status})`);
+    const job = fromWireJob(await response.json() as WireJob);
+    this.scheduledDownloads.add(job.id);
+    return job;
+  }
+
+  async listJobs() {
+    const jobs = (await this.request<WireJob[]>("list_jobs")).map(fromWireJob);
+    await Promise.all(jobs.filter((job) => this.scheduledDownloads.has(job.id) && job.direction === "download" && job.status === "completed").map((job) => this.saveCompletedDownload(job)));
+    return jobs;
+  }
+
+  private async saveCompletedDownload(job: TransferJob) {
+    if (this.savedDownloads.has(job.id) || this.pendingDownloads.has(job.id)) return;
+    this.pendingDownloads.add(job.id);
+    try {
+      const response = await fetch(`${this.baseUrl.replace(/\/$/, "")}/api/v1/transfers/${encodeURIComponent(job.id)}/download`, { headers: this.headers });
+      if (!response.ok) throw new Error(`Download failed (${response.status})`);
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = job.source.split("/").filter(Boolean).at(-1) || "download";
+      anchor.style.display = "none";
+      document.body.append(anchor);
+      anchor.click();
+      anchor.remove();
+      URL.revokeObjectURL(url);
+      this.savedDownloads.add(job.id);
+    } finally {
+      this.pendingDownloads.delete(job.id);
+    }
   }
 
   cancelJob(jobId: string) {

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { isTauri } from "@tauri-apps/api/core";
+import { open as openFileDialog, save as saveFileDialog } from "@tauri-apps/plugin-dialog";
 import { useTranslation } from "react-i18next";
 import { createTransferClient } from "../core/createClient";
 import type { ConnectionProfile, Protocol, RemoteEntry, SftpBackend, FtpsMode, TransferClient, TransferDirection, TransferJob } from "../core/types";
@@ -39,6 +40,12 @@ export default function App() {
   const [deleteTarget, setDeleteTarget] = useState<ConnectionProfile | null>(null);
   const [transferDirection, setTransferDirection] = useState<TransferDirection | null>(null);
   const [localPath, setLocalPath] = useState("");
+  const [uploadFile, setUploadFile] = useState<File | null>(null);
+  const [discoveredHosts, setDiscoveredHosts] = useState<Awaited<ReturnType<TransferClient["discoverHosts"]>>>([]);
+  const [extraConfigPaths, setExtraConfigPaths] = useState<string[]>([]);
+  const [extraKeyPaths, setExtraKeyPaths] = useState<string[]>([]);
+  const [configPathDraft, setConfigPathDraft] = useState("");
+  const [keyPathDraft, setKeyPathDraft] = useState("");
   const [remotePath, setRemotePath] = useState("");
   const [concurrency, setConcurrency] = useState(2);
   const [queueSettingsOpen, setQueueSettingsOpen] = useState(false);
@@ -63,11 +70,36 @@ export default function App() {
     void client.listDirectory(selectedProfile.id, directory).then((items) => { if (active) setEntries(items); }).catch((reason: unknown) => { if (active) setError(reason instanceof Error ? reason.message : t("notice.listFailed")); }).finally(() => { if (active) setDirectoryBusy(false); });
     return () => { active = false; };
   }, [selectedId, directory, directoryRevision]);
+  useEffect(() => {
+    if (isTauri() || !jobs.some((job) => job.status === "queued" || job.status === "running")) return;
+    const timer = window.setInterval(() => {
+      void client.listJobs().then(setJobs).catch((reason: unknown) => setError(reason instanceof Error ? reason.message : t("notice.loadFailed")));
+    }, 1500);
+    return () => window.clearInterval(timer);
+  }, [jobs]);
 
   function openTransfer(direction: TransferDirection, entry?: RemoteEntry) {
     setTransferDirection(direction);
     setRemotePath(direction === "download" && entry ? entry.path : joinRemote(directory, entry?.name ?? ""));
-    setLocalPath(direction === "download" ? `~/Downloads/${entry?.name ?? ""}` : `~/Documents/${entry?.name ?? ""}`);
+    setLocalPath("");
+    setUploadFile(null);
+  }
+
+  async function chooseLocalPath() {
+    if (!transferDirection) return;
+    try {
+      if (transferDirection === "upload") {
+        const selected = await openFileDialog({ multiple: false, directory: false });
+        if (typeof selected === "string") {
+          const filename = selected.split(/[\\/]/).at(-1) ?? "";
+          setLocalPath(selected);
+          setRemotePath((path) => !path || path === directory ? joinRemote(directory, filename) : path);
+        }
+      } else {
+        const selected = await saveFileDialog({ defaultPath: remotePath.split("/").filter(Boolean).at(-1) || undefined });
+        if (selected) setLocalPath(selected);
+      }
+    } catch (reason) { setError(reason instanceof Error ? reason.message : t("notice.filePickerFailed")); }
   }
 
   async function saveProfile(event: FormEvent) {
@@ -91,7 +123,16 @@ export default function App() {
   async function queueTransfer(event: FormEvent) {
     event.preventDefault(); if (!selectedProfile || !transferDirection) return;
     setActionBusy(true); setError("");
-    try { await client.enqueueTransfer(selectedProfile.id, localPath.trim(), remotePath.trim(), transferDirection); setJobs(await client.listJobs()); setTransferDirection(null); setNotice(t("queue.added")); }
+    try {
+      if (transferDirection === "upload") {
+        const source = isTauri() ? { kind: "local-path" as const, path: localPath.trim() } : uploadFile ? { kind: "browser-file" as const, file: uploadFile } : null;
+        if (!source) throw new Error(t("files.selectUploadFile"));
+        await client.enqueueUpload(selectedProfile.id, source, remotePath.trim());
+      } else {
+        await client.enqueueDownload(selectedProfile.id, remotePath.trim(), isTauri() ? localPath.trim() : undefined);
+      }
+      setJobs(await client.listJobs()); setTransferDirection(null); setNotice(t("queue.added"));
+    }
     catch (reason) { setError(reason instanceof Error ? reason.message : t("notice.queueFailed")); }
     finally { setActionBusy(false); }
   }
@@ -111,8 +152,28 @@ export default function App() {
 
   async function discoverHosts() {
     setActionBusy(true); setError("");
-    try { const hosts = await client.discoverHosts(); setNotice(t("notice.discovered", { count: hosts.length })); }
-    catch (reason) { setError(reason instanceof Error ? reason.message : t("notice.discoveryFailed")); }
+    try { const hosts = await client.discoverHosts({ extraConfigPaths, extraKeyPaths }); setDiscoveredHosts(hosts); setNotice(t("notice.discovered", { count: hosts.length })); }
+    catch (reason) { setError(reason instanceof Error && reason.message === "DISCOVERY_EXTRA_PATHS_UNSUPPORTED" ? t("notice.discoveryExtraPathsUnsupported") : reason instanceof Error ? reason.message : t("notice.discoveryFailed")); }
+    finally { setActionBusy(false); }
+  }
+
+  function addDiscoveryPath(kind: "config" | "key") {
+    const value = (kind === "config" ? configPathDraft : keyPathDraft).trim();
+    if (!value) return;
+    if (kind === "config") { setExtraConfigPaths((paths) => paths.includes(value) ? paths : [...paths, value]); setConfigPathDraft(""); }
+    else { setExtraKeyPaths((paths) => paths.includes(value) ? paths : [...paths, value]); setKeyPathDraft(""); }
+  }
+
+  async function saveDiscoveredHost(host: typeof discoveredHosts[number]) {
+    const profile: ConnectionProfile = {
+      id: crypto.randomUUID(), name: host.alias, host: host.hostname, port: host.port,
+      username: host.username, protocol: "sftp", sftpBackend: "embedded", ftpsMode: "auto",
+      authentication: host.identityFiles[0] ? { kind: "private_key", key_path: host.identityFiles[0], passphrase_credential_id: null } : null,
+      initialRemoteDirectory: "/", discovered: true,
+    };
+    setActionBusy(true); setError("");
+    try { await client.saveProfile(profile); await refresh(); setSelectedId(profile.id); setDirectory("/"); setNotice(t("connections.discoveredSaved", { name: host.alias })); }
+    catch (reason) { setError(reason instanceof Error ? reason.message : t("notice.saveProfileFailed")); }
     finally { setActionBusy(false); }
   }
 
@@ -130,6 +191,15 @@ export default function App() {
       <aside className="sidebar" aria-label={t("connections.aria")}>
         <div className="sidebar-heading"><div><p className="eyebrow">{t("connections.workspace")}</p><h1>{t("connections.title")}</h1></div><button className="icon-button add-button" type="button" aria-label={t("connections.add")} onClick={() => setProfileForm(blankProfile())}>+</button></div>
         <button className="sidebar-action" type="button" onClick={() => void discoverHosts()} disabled={actionBusy}><span className="action-icon" aria-hidden="true">⌕</span> {t("connections.discover")}</button>
+        <section className="discovery-panel" aria-labelledby="discovery-heading">
+          <h2 id="discovery-heading">{t("connections.discoveryPaths")}</h2>
+          <p>{t("connections.discoveryPathsHelp")}</p>
+          <div className="discovery-path-entry"><label htmlFor="ssh-config-path">{t("connections.sshConfigPath")}</label><div><input id="ssh-config-path" value={configPathDraft} onChange={(event) => setConfigPathDraft(event.target.value)} placeholder="~/.ssh/config" /><button type="button" aria-label={t("connections.addSshConfigPath")} onClick={() => addDiscoveryPath("config")}>+</button></div></div>
+          <ul className="discovery-path-list">{extraConfigPaths.map((path) => <li key={path}><span>{path}</span><button type="button" aria-label={t("connections.removeSshConfigPath", { path })} onClick={() => setExtraConfigPaths((items) => items.filter((item) => item !== path))}>×</button></li>)}</ul>
+          <div className="discovery-path-entry"><label htmlFor="ssh-key-path">{t("connections.sshKeyPath")}</label><div><input id="ssh-key-path" value={keyPathDraft} onChange={(event) => setKeyPathDraft(event.target.value)} placeholder="~/.ssh/id_ed25519" /><button type="button" aria-label={t("connections.addSshKeyPath")} onClick={() => addDiscoveryPath("key")}>+</button></div></div>
+          <ul className="discovery-path-list">{extraKeyPaths.map((path) => <li key={path}><span>{path}</span><button type="button" aria-label={t("connections.removeSshKeyPath", { path })} onClick={() => setExtraKeyPaths((items) => items.filter((item) => item !== path))}>×</button></li>)}</ul>
+          {discoveredHosts.length > 0 && <div className="discovered-hosts"><p className="section-label">{t("connections.discoveredHosts", { count: discoveredHosts.length })}</p>{discoveredHosts.map((host) => <article key={`${host.alias}:${host.hostname}`}><strong>{host.alias}</strong><span>{host.username ? `${host.username}@` : ""}{host.hostname}{host.port ? `:${host.port}` : ""}</span><button className="text-button" type="button" disabled={actionBusy} onClick={() => void saveDiscoveredHost(host)}>{t("connections.saveDiscovered", { name: host.alias })}</button></article>)}</div>}
+        </section>
         <p className="section-label">{t("connections.section")}</p>
         <nav className="connection-list" aria-label={t("connections.savedAria")}>
           {profiles.map((profile) => <div className={`connection-item-wrap ${selectedId === profile.id ? "selected" : ""}`} key={profile.id}>
@@ -175,8 +245,10 @@ export default function App() {
       {error && <p className="form-error" role="alert">{error}</p>}<div className="dialog-actions"><button className="secondary-button" type="button" onClick={() => setProfileForm(null)}>{t("app.cancel")}</button><button className="primary-button" type="submit" disabled={actionBusy}>{actionBusy ? t("app.saving") : t("app.save")}</button></div>
     </form></div>}
     {deleteTarget && <div className="modal-backdrop" role="presentation"><section className="dialog compact-dialog" role="alertdialog" aria-labelledby="delete-dialog-title" aria-describedby="delete-dialog-description"><h2 id="delete-dialog-title">{t("connections.deleteTitle")}</h2><p id="delete-dialog-description">{t("connections.deleteConfirm", { name: deleteTarget.name })}</p>{error && <p className="form-error" role="alert">{error}</p>}<div className="dialog-actions"><button className="secondary-button" type="button" onClick={() => setDeleteTarget(null)}>{t("app.cancel")}</button><button className="danger-button" type="button" disabled={actionBusy} onClick={() => void deleteProfile()}>{t("app.delete")}</button></div></section></div>}
-    {transferDirection && <div className="modal-backdrop" role="presentation"><form className="dialog" aria-labelledby="transfer-dialog-title" onSubmit={(event) => void queueTransfer(event)}><div className="dialog-heading"><h2 id="transfer-dialog-title">{t(transferDirection === "upload" ? "files.uploadTitle" : "files.downloadTitle")}</h2><button type="button" className="dialog-close" aria-label={t("app.dismiss")} onClick={() => setTransferDirection(null)}>×</button></div><p className="muted">{t("files.pathHelp")}</p>
-      <label>{t("files.localPath")}<input required autoFocus placeholder={t("files.pathPlaceholder")} value={localPath} onChange={(event) => setLocalPath(event.target.value)} /></label><label>{t("files.remotePath")}<input required value={remotePath} onChange={(event) => setRemotePath(event.target.value)} /></label>{error && <p className="form-error" role="alert">{error}</p>}<div className="dialog-actions"><button className="secondary-button" type="button" onClick={() => setTransferDirection(null)}>{t("app.cancel")}</button><button className="primary-button" type="submit" disabled={actionBusy}>{actionBusy ? t("queue.adding") : t("queue.addTransfer")}</button></div>
+    {transferDirection && <div className="modal-backdrop" role="presentation"><form className="dialog" aria-labelledby="transfer-dialog-title" onSubmit={(event) => void queueTransfer(event)}><div className="dialog-heading"><h2 id="transfer-dialog-title">{t(transferDirection === "upload" ? "files.uploadTitle" : "files.downloadTitle")}</h2><button type="button" className="dialog-close" aria-label={t("app.dismiss")} onClick={() => setTransferDirection(null)}>×</button></div><p className="muted">{t(isTauri() ? "files.desktopPathHelp" : "files.browserPathHelp")}</p>
+      {transferDirection === "upload" && (isTauri() ? <div className="path-picker"><label htmlFor="local-upload-path">{t("files.localPath")}</label><div><input id="local-upload-path" required readOnly autoFocus value={localPath} placeholder={t("files.noFileSelected")} /><button className="secondary-button" type="button" aria-label={t("files.chooseUploadFile")} onClick={() => void chooseLocalPath()}>{t("files.chooseFile")}</button></div></div> : <label>{t("files.localFile")}<input type="file" required autoFocus aria-label={t("files.localFile")} onChange={(event) => { const file = event.currentTarget.files?.[0] ?? null; setUploadFile(file); if (file) setRemotePath((path) => !path || path === directory ? joinRemote(directory, file.name) : path); }} /></label>)}
+      {transferDirection === "download" && isTauri() && <div className="path-picker"><label htmlFor="local-download-path">{t("files.localPath")}</label><div><input id="local-download-path" required readOnly autoFocus value={localPath} placeholder={t("files.noSaveLocation")} /><button className="secondary-button" type="button" aria-label={t("files.chooseSaveLocation")} onClick={() => void chooseLocalPath()}>{t("files.chooseLocation")}</button></div></div>}
+      <label>{t("files.remotePath")}<input required value={remotePath} onChange={(event) => setRemotePath(event.target.value)} /></label>{error && <p className="form-error" role="alert">{error}</p>}<div className="dialog-actions"><button className="secondary-button" type="button" onClick={() => setTransferDirection(null)}>{t("app.cancel")}</button><button className="primary-button" type="submit" disabled={actionBusy}>{actionBusy ? t("queue.adding") : t("queue.addTransfer")}</button></div>
     </form></div>}
     {queueSettingsOpen && <div className="modal-backdrop" role="presentation"><form className="dialog compact-dialog" aria-labelledby="queue-settings-title" onSubmit={(event) => void applyConcurrency(event)}><div className="dialog-heading"><h2 id="queue-settings-title">{t("queue.settings")}</h2><button type="button" className="dialog-close" aria-label={t("app.dismiss")} onClick={() => setQueueSettingsOpen(false)}>×</button></div><label>{t("queue.concurrency")}<select value={concurrency} onChange={(event) => setConcurrency(Number(event.target.value))}>{[1, 2, 3, 4, 5, 6, 7, 8].map((value) => <option value={value} key={value}>{value}</option>)}</select></label>{error && <p className="form-error" role="alert">{error}</p>}<div className="dialog-actions"><button className="secondary-button" type="button" onClick={() => setQueueSettingsOpen(false)}>{t("app.cancel")}</button><button className="primary-button" type="submit" disabled={actionBusy}>{actionBusy ? t("app.saving") : t("app.save")}</button></div></form></div>}
     {notice && <div className="toast" role="status"><span>{notice}</span><button type="button" aria-label={t("app.dismiss")} onClick={() => setNotice("")}>×</button></div>}

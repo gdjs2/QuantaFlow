@@ -45,7 +45,18 @@
     "edit": "Edit {{name}}",
     "delete": "Delete {{name}}",
     "deleteTitle": "Delete connection?",
-    "deleteConfirm": "Delete {{name}}? This cannot be undone."
+    "deleteConfirm": "Delete {{name}}? This cannot be undone.",
+    "discoveryPaths": "Extra SSH paths",
+    "discoveryPathsHelp": "Add SSH config and private-key paths to include when discovering hosts.",
+    "sshConfigPath": "SSH config path",
+    "sshKeyPath": "Private key path",
+    "addSshConfigPath": "Add SSH config path",
+    "addSshKeyPath": "Add private key path",
+    "removeSshConfigPath": "Remove SSH config path {{path}}",
+    "removeSshKeyPath": "Remove private key path {{path}}",
+    "discoveredHosts": "Discovered hosts ({{count}})",
+    "saveDiscovered": "Save {{name}} as a connection",
+    "discoveredSaved": "Saved {{name}} as an SFTP connection."
   },
   "protocol": {
     "sftp": "SFTP",
@@ -85,8 +96,18 @@
     "uploadTitle": "Queue upload",
     "downloadTitle": "Queue download",
     "localPath": "Local file path",
-    "pathHelp": "Enter paths on this device and the remote server.",
-    "pathPlaceholder": "~/Documents/report.csv"
+    "pathHelp": "Choose paths on this device and the remote server.",
+    "pathPlaceholder": "~/Documents/report.csv",
+    "desktopPathHelp": "Choose a local file or save location, then set the remote path.",
+    "browserPathHelp": "Choose a file to upload or enter a remote path. Downloads are saved by your browser.",
+    "localFile": "File to upload",
+    "chooseFile": "Choose file",
+    "chooseUploadFile": "Choose a local file to upload",
+    "noFileSelected": "No file selected",
+    "chooseLocation": "Choose location",
+    "chooseSaveLocation": "Choose where to save the downloaded file",
+    "noSaveLocation": "No save location selected",
+    "selectUploadFile": "Choose a file to upload."
   },
   "queue": {
     "title": "Transfer queue",
@@ -131,6 +152,8 @@
     "discoveryFailed": "Host discovery failed.",
     "saveProfileFailed": "Could not save the connection.",
     "deleteProfileFailed": "Could not delete the connection.",
-    "concurrencyFailed": "Could not update queue concurrency."
+    "concurrencyFailed": "Could not update queue concurrency.",
+    "filePickerFailed": "Could not open the file picker.",
+    "discoveryExtraPathsUnsupported": "This desktop build cannot yet use extra SSH paths for discovery. Remove the extra paths to discover from the default SSH config."
   }
 }

@@ -29,6 +29,12 @@ export interface DiscoveredHost {
   sourceFile: string;
 }
 
+/** Extra local SSH inputs to include when discovering hosts. */
+export interface DiscoveryOptions {
+  extraConfigPaths: string[];
+  extraKeyPaths: string[];
+}
+
 export interface RemoteEntry {
   name: string;
   path: string;
@@ -56,13 +62,16 @@ export interface TransferRequest {
   destination: string;
 }
 
+export type UploadSource = { kind: "browser-file"; file: File } | { kind: "local-path"; path: string };
+
 export interface TransferClient {
   listProfiles(): Promise<ConnectionProfile[]>;
   saveProfile(profile: ConnectionProfile): Promise<void>;
   deleteProfile(profileId: string): Promise<void>;
-  discoverHosts(): Promise<DiscoveredHost[]>;
+  discoverHosts(options?: DiscoveryOptions): Promise<DiscoveredHost[]>;
   listDirectory(profileId: string, path: string): Promise<RemoteEntry[]>;
-  enqueueTransfer(profileId: string, localPath: string, remotePath: string, direction: TransferDirection): Promise<TransferJob>;
+  enqueueUpload(profileId: string, source: UploadSource, remotePath: string): Promise<TransferJob>;
+  enqueueDownload(profileId: string, remotePath: string, localPath?: string): Promise<TransferJob>;
   listJobs(): Promise<TransferJob[]>;
   cancelJob(jobId: string): Promise<TransferJob>;
   setConcurrency(limit: number): Promise<TransferJob[]>;

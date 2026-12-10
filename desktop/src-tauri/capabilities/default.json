@@ -3,5 +3,5 @@
   "identifier": "default",
   "description": "Basic window permissions for QuantaFlow",
   "windows": ["main"],
-  "permissions": ["core:default"]
+  "permissions": ["core:default", "dialog:default"]
 }

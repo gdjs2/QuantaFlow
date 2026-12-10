@@ -96,6 +96,7 @@ async fn core_request(state: State<'_, AppState>, request: CoreRequest) -> Resul
 
 fn main() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
         .manage(AppState {
             core: Arc::new(InMemoryCore::default()),
         })

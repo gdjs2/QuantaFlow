@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import type { ConnectionProfile, DiscoveredHost, RemoteEntry, TransferClient, TransferDirection, TransferJob } from "./types";
+import type { ConnectionProfile, DiscoveredHost, DiscoveryOptions, RemoteEntry, TransferClient, TransferDirection, TransferJob, UploadSource } from "./types";
 
 /** Mirrors the serde-tagged request enum at the desktop IPC boundary. */
 export type CoreRequest =
@@ -85,7 +85,10 @@ export class TauriTransferClient implements TransferClient {
     await this.request<void>({ operation: "delete_profile", profile_id: profileId });
   }
 
-  async discoverHosts(): Promise<DiscoveredHost[]> {
+  async discoverHosts(options?: DiscoveryOptions): Promise<DiscoveredHost[]> {
+    if (options && (options.extraConfigPaths.length || options.extraKeyPaths.length)) {
+      throw new Error("DISCOVERY_EXTRA_PATHS_UNSUPPORTED");
+    }
     return (await this.request<WireHost[]>({ operation: "discover_hosts" })).map((host) => ({
       alias: host.alias,
       hostname: host.hostname,
@@ -107,8 +110,15 @@ export class TauriTransferClient implements TransferClient {
     }));
   }
 
-  async enqueueTransfer(profileId: string, localPath: string, remotePath: string, direction: TransferDirection) {
-    const job = await this.request<WireJob>({ operation: "enqueue_transfer", profile_id: profileId, local_path: localPath, remote_path: remotePath, direction });
+  async enqueueUpload(profileId: string, source: UploadSource, remotePath: string) {
+    if (source.kind !== "local-path") throw new Error("Desktop uploads require a local file path.");
+    const job = await this.request<WireJob>({ operation: "enqueue_transfer", profile_id: profileId, local_path: source.path, remote_path: remotePath, direction: "upload" });
+    return fromWireJob(job);
+  }
+
+  async enqueueDownload(profileId: string, remotePath: string, localPath?: string) {
+    if (!localPath) throw new Error("Desktop downloads require a local destination path.");
+    const job = await this.request<WireJob>({ operation: "enqueue_transfer", profile_id: profileId, local_path: localPath, remote_path: remotePath, direction: "download" });
     return fromWireJob(job);
   }
 

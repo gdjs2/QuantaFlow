@@ -95,14 +95,28 @@ export const mockClient: TransferClient = {
     await delay();
     return structuredClone(entries);
   },
-  async enqueueTransfer(profileId, localPath, remotePath, direction) {
+  async enqueueUpload(profileId, source, remotePath) {
     await delay();
     const job: TransferJob = {
       id: crypto.randomUUID(),
       profileId,
-      direction,
-      source: direction === "upload" ? localPath : remotePath,
-      destination: direction === "upload" ? remotePath : localPath,
+      direction: "upload",
+      source: source.kind === "local-path" ? source.path : source.file.name,
+      destination: remotePath,
+      status: "queued",
+      bytesTransferred: 0,
+    };
+    jobs.unshift(job);
+    return structuredClone(job);
+  },
+  async enqueueDownload(profileId, remotePath, localPath = remotePath.split("/").at(-1) ?? "download") {
+    await delay();
+    const job: TransferJob = {
+      id: crypto.randomUUID(),
+      profileId,
+      direction: "download",
+      source: remotePath,
+      destination: localPath,
       status: "queued",
       bytesTransferred: 0,
     };
