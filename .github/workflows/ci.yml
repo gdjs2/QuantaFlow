@@ -42,6 +42,10 @@ jobs:
     steps:
       - name: Check out source
         uses: actions/checkout@v4
+        with:
+          # Fetch the advertised branch/PR ref rather than the event SHA. This
+          # also works for the first push that creates the repository's main.
+          ref: ${{ github.ref }}
 
       - name: Install Linux desktop build dependencies
         if: runner.os == 'Linux'
