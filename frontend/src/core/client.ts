@@ -7,6 +7,8 @@ export type CoreRequest =
   | { operation: "save_profile"; profile: WireProfile }
   | { operation: "delete_profile"; profile_id: string }
   | { operation: "discover_hosts" }
+  | { operation: "set_discovery_sources"; sources: { additional_config_files: string[]; additional_key_files: string[] } }
+  | { operation: "discover_private_keys" }
   | { operation: "list_directory"; profile_id: string; path: string }
   | { operation: "enqueue_transfer"; profile_id: string; local_path: string; remote_path: string; direction: TransferDirection }
   | { operation: "list_jobs" }
@@ -86,8 +88,14 @@ export class TauriTransferClient implements TransferClient {
   }
 
   async discoverHosts(options?: DiscoveryOptions): Promise<DiscoveredHost[]> {
-    if (options && (options.extraConfigPaths.length || options.extraKeyPaths.length)) {
-      throw new Error("DISCOVERY_EXTRA_PATHS_UNSUPPORTED");
+    if (options) {
+      await this.request<void>({
+        operation: "set_discovery_sources",
+        sources: {
+          additional_config_files: options.extraConfigPaths,
+          additional_key_files: options.extraKeyPaths,
+        },
+      });
     }
     return (await this.request<WireHost[]>({ operation: "discover_hosts" })).map((host) => ({
       alias: host.alias,
