@@ -12,6 +12,7 @@ export type CoreRequest =
   | { operation: "set_discovery_sources"; sources: { additional_config_files: string[]; additional_key_files: string[] } }
   | { operation: "discover_private_keys" }
   | { operation: "list_directory"; profile_id: string; path: string }
+  | { operation: "list_local_directory"; path: string }
   | { operation: "enqueue_transfer"; profile_id: string; local_path: string; remote_path: string; direction: TransferDirection }
   | { operation: "list_jobs" }
   | { operation: "cancel_job"; job_id: string }
@@ -128,6 +129,17 @@ export class TauriTransferClient implements TransferClient {
       kind: item.kind,
       size: item.size_bytes ?? undefined,
       modifiedAt: item.modified_unix_seconds ? new Date(item.modified_unix_seconds * 1000).toISOString() : undefined,
+    }));
+  }
+
+  async listLocalDirectory(path: string) {
+    const items = await this.request<WireEntry[]>({ operation: "list_local_directory", path });
+    return items.map((item) => ({
+      name: item.name,
+      path: item.path,
+      kind: item.kind,
+      size: item.size_bytes ?? undefined,
+      modifiedAt: item.modified_unix_seconds != null ? new Date(item.modified_unix_seconds * 1000).toISOString() : undefined,
     }));
   }
 

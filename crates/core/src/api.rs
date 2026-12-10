@@ -18,6 +18,8 @@ pub enum CoreError {
     InvalidProfile(String),
     #[error("invalid queue limits: {0}")]
     InvalidQueueLimits(String),
+    #[error("invalid or inaccessible local directory")]
+    InvalidLocalDirectory,
     #[error("discovery failed: {0}")]
     Discovery(String),
     #[error("operation is not implemented by this core instance")]
@@ -42,6 +44,8 @@ pub trait CoreApi: Send + Sync {
         profile_id: ProfileId,
         path: RemotePath,
     ) -> CoreResult<Vec<RemoteEntry>>;
+    /// List metadata for a local directory without reading file contents.
+    async fn list_local_directory(&self, path: std::path::PathBuf) -> CoreResult<Vec<RemoteEntry>>;
     async fn create_directory(&self, profile_id: ProfileId, path: RemotePath) -> CoreResult<()>;
     async fn rename(
         &self,

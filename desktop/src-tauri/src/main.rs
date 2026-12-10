@@ -40,6 +40,9 @@ enum CoreRequest {
         profile_id: ProfileId,
         path: String,
     },
+    ListLocalDirectory {
+        path: String,
+    },
     CreateDirectory {
         profile_id: ProfileId,
         path: String,
@@ -80,6 +83,7 @@ fn safe_error(error: CoreError) -> String {
         CoreError::JobNotFound(_) => "Transfer job not found".to_owned(),
         CoreError::InvalidProfile(_) => "Invalid connection profile".to_owned(),
         CoreError::InvalidQueueLimits(_) => "Invalid queue limits".to_owned(),
+        CoreError::InvalidLocalDirectory => "Invalid or inaccessible local directory".to_owned(),
         CoreError::Discovery(_) => "SSH discovery failed".to_owned(),
         CoreError::NotImplemented => "Operation is not available".to_owned(),
         CoreError::Internal(_) => "Core operation failed".to_owned(),
@@ -138,6 +142,10 @@ async fn core_request(state: State<'_, AppState>, request: CoreRequest) -> Resul
         }
         CoreRequest::ListDirectory { profile_id, path } => core
             .list_directory(profile_id, RemotePath::new(path))
+            .await
+            .map(|value| json!(value)),
+        CoreRequest::ListLocalDirectory { path } => core
+            .list_local_directory(path.into())
             .await
             .map(|value| json!(value)),
         CoreRequest::CreateDirectory { profile_id, path } => core
@@ -239,6 +247,19 @@ mod tests {
             "operation": "run_cli"
         }))
         .is_err());
+    }
+
+    #[test]
+    fn local_directory_listing_request_uses_transient_path() {
+        let request: CoreRequest = serde_json::from_value(json!({
+            "operation": "list_local_directory",
+            "path": "/chosen/folder"
+        }))
+        .unwrap();
+        assert!(matches!(
+            request,
+            CoreRequest::ListLocalDirectory { path } if path == "/chosen/folder"
+        ));
     }
 
     #[test]
