@@ -8,7 +8,11 @@
     "account": "Account menu",
     "language": "Language",
     "home": "QuantaFlow home",
-    "dismiss": "Dismiss message"
+    "dismiss": "Dismiss message",
+    "cancel": "Cancel",
+    "save": "Save",
+    "saving": "Saving…",
+    "delete": "Delete"
   },
   "connections": {
     "workspace": "Workspace",
@@ -22,20 +26,42 @@
     "discovered": "Discovered host",
     "settings": "Settings",
     "secure": "Secure by default",
-    "secureDetail": "FTPS never falls back to FTP."
+    "secureDetail": "FTPS never falls back to FTP.",
+    "loading": "Loading connections…",
+    "createTitle": "Create connection",
+    "editTitle": "Edit connection",
+    "profileName": "Connection name",
+    "host": "Host name",
+    "port": "Port (optional)",
+    "username": "Username",
+    "protocol": "Protocol",
+    "sftpBackend": "SSH implementation",
+    "opensshAdvanced": "Advanced: uses your installed OpenSSH client and configuration.",
+    "ftpsMode": "FTPS negotiation",
+    "noDowngrade": "Auto checks explicit and implicit TLS only. It never retries as unencrypted FTP.",
+    "remoteDirectory": "Initial remote directory",
+    "saved": "Connection saved.",
+    "deleted": "Connection deleted.",
+    "edit": "Edit {{name}}",
+    "delete": "Delete {{name}}",
+    "deleteTitle": "Delete connection?",
+    "deleteConfirm": "Delete {{name}}? This cannot be undone."
   },
   "protocol": {
     "sftp": "SFTP",
     "builtInSsh": "Built-in SSH",
     "openssh": "OpenSSH",
     "ftp": "FTP",
-    "ftps": "FTPS · {{mode}}"
+    "ftps": "FTPS · {{mode}}",
+    "explicit": "Explicit TLS",
+    "implicit": "Implicit TLS",
+    "auto": "Auto (TLS only)"
   },
   "files": {
     "heading": "FILE TRANSFER",
     "workspaceTitle": "Transfer workspace",
     "aria": "File transfer workspace",
-    "remotePath": "Remote path",
+    "remotePath": "Remote file path",
     "rootAria": "Remote root",
     "chooseConnection": "Choose a connection to browse files.",
     "upload": "Upload",
@@ -50,7 +76,17 @@
     "empty": "This directory is empty.",
     "items": "{{count}} items",
     "remoteLocation": "Remote location",
-    "actionsFor": "Actions for {{name}}"
+    "actionsFor": "Actions for {{name}}",
+    "actions": "File actions",
+    "refresh": "Refresh remote directory",
+    "noConnection": "Select or create a connection to browse remote files.",
+    "noMatches": "No files match your filter.",
+    "downloadEntry": "Download {{name}}",
+    "uploadTitle": "Queue upload",
+    "downloadTitle": "Queue download",
+    "localPath": "Local file path",
+    "pathHelp": "Enter paths on this device and the remote server.",
+    "pathPlaceholder": "~/Documents/report.csv"
   },
   "queue": {
     "title": "Transfer queue",
@@ -64,7 +100,12 @@
     "transferProgress": "{{name}} transfer progress",
     "empty": "Your transfers will appear here.",
     "cancel": "Cancel {{name}}",
-    "added": "Transfer added to the queue."
+    "added": "Transfer added to the queue.",
+    "loading": "Loading transfers…",
+    "concurrency": "Maximum simultaneous transfers",
+    "concurrencySaved": "Concurrency limit set to {{count}}.",
+    "addTransfer": "Add to queue",
+    "adding": "Adding…"
   },
   "status": {
     "queued": "Queued",
@@ -87,6 +128,9 @@
     "listFailed": "Could not list the remote directory.",
     "queueFailed": "Could not queue the transfer.",
     "cancelFailed": "Could not cancel the transfer.",
-    "discoveryFailed": "Host discovery failed."
+    "discoveryFailed": "Host discovery failed.",
+    "saveProfileFailed": "Could not save the connection.",
+    "deleteProfileFailed": "Could not delete the connection.",
+    "concurrencyFailed": "Could not update queue concurrency."
   }
 }

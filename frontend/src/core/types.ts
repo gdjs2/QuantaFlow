@@ -58,6 +58,8 @@ export interface TransferRequest {
 
 export interface TransferClient {
   listProfiles(): Promise<ConnectionProfile[]>;
+  saveProfile(profile: ConnectionProfile): Promise<void>;
+  deleteProfile(profileId: string): Promise<void>;
   discoverHosts(): Promise<DiscoveredHost[]>;
   listDirectory(profileId: string, path: string): Promise<RemoteEntry[]>;
   enqueueTransfer(profileId: string, localPath: string, remotePath: string, direction: TransferDirection): Promise<TransferJob>;

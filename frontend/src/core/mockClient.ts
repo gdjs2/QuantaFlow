@@ -75,6 +75,18 @@ export const mockClient: TransferClient = {
     await delay();
     return structuredClone(profiles);
   },
+  async saveProfile(profile) {
+    await delay();
+    const index = profiles.findIndex((candidate) => candidate.id === profile.id);
+    if (index < 0) profiles.push(structuredClone(profile));
+    else profiles[index] = structuredClone(profile);
+  },
+  async deleteProfile(profileId) {
+    await delay();
+    const index = profiles.findIndex((profile) => profile.id === profileId);
+    if (index < 0) throw new Error(`Unknown connection profile: ${profileId}`);
+    profiles.splice(index, 1);
+  },
   async discoverHosts() {
     await delay();
     return structuredClone(discovered);

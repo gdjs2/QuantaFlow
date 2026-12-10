@@ -8,7 +8,11 @@
     "account": "账户菜单",
     "language": "语言",
     "home": "QuantaFlow 首页",
-    "dismiss": "关闭消息"
+    "dismiss": "关闭消息",
+    "cancel": "取消",
+    "save": "保存",
+    "saving": "正在保存…",
+    "delete": "删除"
   },
   "connections": {
     "workspace": "工作区",
@@ -22,20 +26,42 @@
     "discovered": "已发现的主机",
     "settings": "设置",
     "secure": "默认安全",
-    "secureDetail": "FTPS 不会回退到 FTP。"
+    "secureDetail": "FTPS 不会回退到 FTP。",
+    "loading": "正在加载连接…",
+    "createTitle": "创建连接",
+    "editTitle": "编辑连接",
+    "profileName": "连接名称",
+    "host": "主机名",
+    "port": "端口（可选）",
+    "username": "用户名",
+    "protocol": "协议",
+    "sftpBackend": "SSH 实现",
+    "opensshAdvanced": "高级选项：使用本机安装的 OpenSSH 客户端和配置。",
+    "ftpsMode": "FTPS 协商方式",
+    "noDowngrade": "自动模式仅检测显式和隐式 TLS，不会重试未加密的 FTP。",
+    "remoteDirectory": "初始远程目录",
+    "saved": "连接已保存。",
+    "deleted": "连接已删除。",
+    "edit": "编辑 {{name}}",
+    "delete": "删除 {{name}}",
+    "deleteTitle": "删除连接？",
+    "deleteConfirm": "确定删除 {{name}} 吗？此操作无法撤销。"
   },
   "protocol": {
     "sftp": "SFTP",
     "builtInSsh": "内置 SSH",
     "openssh": "OpenSSH",
     "ftp": "FTP",
-    "ftps": "FTPS · {{mode}}"
+    "ftps": "FTPS · {{mode}}",
+    "explicit": "显式 TLS",
+    "implicit": "隐式 TLS",
+    "auto": "自动（仅 TLS）"
   },
   "files": {
     "heading": "文件传输",
     "workspaceTitle": "传输工作区",
     "aria": "文件传输工作区",
-    "remotePath": "远程路径",
+    "remotePath": "远程文件路径",
     "rootAria": "远程根目录",
     "chooseConnection": "选择一个连接以浏览文件。",
     "upload": "上传",
@@ -50,7 +76,17 @@
     "empty": "此目录为空。",
     "items": "{{count}} 个项目",
     "remoteLocation": "远程位置",
-    "actionsFor": "{{name}} 的操作"
+    "actionsFor": "{{name}} 的操作",
+    "actions": "文件操作",
+    "refresh": "刷新远程目录",
+    "noConnection": "选择或创建连接以浏览远程文件。",
+    "noMatches": "没有匹配筛选条件的文件。",
+    "downloadEntry": "下载 {{name}}",
+    "uploadTitle": "加入上传任务",
+    "downloadTitle": "加入下载任务",
+    "localPath": "本地文件路径",
+    "pathHelp": "输入此设备和远程服务器上的路径。",
+    "pathPlaceholder": "~/Documents/report.csv"
   },
   "queue": {
     "title": "传输队列",
@@ -64,7 +100,12 @@
     "transferProgress": "{{name}} 传输进度",
     "empty": "传输任务会显示在这里。",
     "cancel": "取消 {{name}}",
-    "added": "传输任务已加入队列。"
+    "added": "传输任务已加入队列。",
+    "loading": "正在加载传输任务…",
+    "concurrency": "同时传输的最大任务数",
+    "concurrencySaved": "并发上限已设为 {{count}}。",
+    "addTransfer": "加入队列",
+    "adding": "正在加入…"
   },
   "status": {
     "queued": "排队中",
@@ -87,6 +128,9 @@
     "listFailed": "无法列出远程目录。",
     "queueFailed": "无法将传输任务加入队列。",
     "cancelFailed": "无法取消传输任务。",
-    "discoveryFailed": "主机发现失败。"
+    "discoveryFailed": "主机发现失败。",
+    "saveProfileFailed": "无法保存连接。",
+    "deleteProfileFailed": "无法删除连接。",
+    "concurrencyFailed": "无法更新队列并发数。"
   }
 }

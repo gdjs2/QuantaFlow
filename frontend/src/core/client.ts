@@ -4,6 +4,8 @@ import type { ConnectionProfile, DiscoveredHost, RemoteEntry, TransferClient, Tr
 /** Mirrors the serde-tagged request enum at the desktop IPC boundary. */
 export type CoreRequest =
   | { operation: "list_profiles" }
+  | { operation: "save_profile"; profile: WireProfile }
+  | { operation: "delete_profile"; profile_id: string }
   | { operation: "discover_hosts" }
   | { operation: "list_directory"; profile_id: string; path: string }
   | { operation: "enqueue_transfer"; profile_id: string; local_path: string; remote_path: string; direction: TransferDirection }
@@ -68,6 +70,19 @@ export class TauriTransferClient implements TransferClient {
 
   async listProfiles() {
     return (await this.request<WireProfile[]>({ operation: "list_profiles" })).map(fromWireProfile);
+  }
+
+  async saveProfile(profile: ConnectionProfile) {
+    await this.request<void>({ operation: "save_profile", profile: {
+      id: profile.id, name: profile.name, host: profile.host, port: profile.port,
+      username: profile.username, protocol: profile.protocol, authentication: profile.authentication,
+      sftp_backend: profile.sftpBackend, ftps_mode: profile.ftpsMode,
+      initial_remote_directory: profile.initialRemoteDirectory ?? null,
+    } as WireProfile });
+  }
+
+  async deleteProfile(profileId: string) {
+    await this.request<void>({ operation: "delete_profile", profile_id: profileId });
   }
 
   async discoverHosts(): Promise<DiscoveredHost[]> {

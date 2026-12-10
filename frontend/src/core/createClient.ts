@@ -12,6 +12,8 @@ class MissingBrowserServiceClient implements TransferClient {
     throw new Error("No QuantaFlow API is configured. Set VITE_QUANTAFLOW_API_URL, or explicitly set VITE_QUANTAFLOW_MODE=mock for demo mode.");
   }
   async listProfiles() { return this.unavailable(); }
+  async saveProfile() { return this.unavailable(); }
+  async deleteProfile() { return this.unavailable(); }
   async discoverHosts() { return this.unavailable(); }
   async listDirectory() { return this.unavailable(); }
   async enqueueTransfer() { return this.unavailable(); }
@@ -23,6 +25,6 @@ class MissingBrowserServiceClient implements TransferClient {
 export function createTransferClient(): TransferClient {
   if (isTauri()) return new TauriTransferClient();
   if (apiUrl) return new HttpTransferClient(apiUrl);
-  if (mode === "mock" || import.meta.env.DEV) return mockClient;
+  if (mode === "mock") return mockClient;
   return new MissingBrowserServiceClient();
 }

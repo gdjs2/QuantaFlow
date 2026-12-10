@@ -3,7 +3,8 @@
 use std::sync::Arc;
 
 use quantaflow_core::{
-    CoreApi, CoreError, InMemoryCore, JobId, ProfileId, RemotePath, TransferDirection,
+    ConnectionProfile, CoreApi, CoreError, InMemoryCore, JobId, ProfileId, RemotePath,
+    TransferDirection,
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -17,6 +18,12 @@ struct AppState {
 #[serde(tag = "operation", rename_all = "snake_case")]
 enum CoreRequest {
     ListProfiles,
+    SaveProfile {
+        profile: ConnectionProfile,
+    },
+    DeleteProfile {
+        profile_id: ProfileId,
+    },
     DiscoverHosts,
     ListDirectory {
         profile_id: ProfileId,
@@ -43,6 +50,14 @@ enum CoreRequest {
 async fn core_request(state: State<'_, AppState>, request: CoreRequest) -> Result<Value, String> {
     let result = match request {
         CoreRequest::ListProfiles => state.core.list_profiles().await.map(|value| json!(value)),
+        CoreRequest::SaveProfile { profile } => {
+            state.core.save_profile(profile).await.map(|_| json!(null))
+        }
+        CoreRequest::DeleteProfile { profile_id } => state
+            .core
+            .delete_profile(profile_id)
+            .await
+            .map(|_| json!(null)),
         CoreRequest::DiscoverHosts => state.core.discover_hosts().await.map(|value| json!(value)),
         CoreRequest::ListDirectory { profile_id, path } => state
             .core
