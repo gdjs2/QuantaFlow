@@ -117,11 +117,11 @@ impl quantaflow_core::protocols::ftp::FtpCredentialProvider for NoCredentials {
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args = Args::parse();
-    let core = CoreEngine::new(CoreConfig::with_system_backends(
+    let core: Arc<dyn CoreApi> = Arc::new(CoreEngine::new(CoreConfig::with_system_backends(
         Arc::new(NoCredentials),
         None,
-    )?)?;
-    let output = execute(&core, args.command).await?;
+    )?)?);
+    let output = execute(core.as_ref(), args.command).await?;
     println!("{}", serde_json::to_string_pretty(&output)?);
     Ok(())
 }
