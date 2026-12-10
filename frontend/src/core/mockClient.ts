@@ -101,6 +101,15 @@ export const mockClient: TransferClient = {
     await delay();
     return structuredClone(entries);
   },
+  async listLocalDirectory(path) {
+    await delay();
+    const base = path.replace(/[\\/]+$/, "");
+    const join = (name: string) => `${base}/${name}`;
+    return [
+      { name: "Documents", path: join("Documents"), kind: "directory" as const },
+      { name: "example.txt", path: join("example.txt"), kind: "file" as const, size: 0 },
+    ];
+  },
   async enqueueUpload(profileId, source, remotePath) {
     await delay();
     const job: TransferJob = {

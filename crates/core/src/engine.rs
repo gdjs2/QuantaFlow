@@ -1,6 +1,8 @@
 //! Concrete runtime composing profiles, discovery, protocol backends and transfer workers.
+use std::time::UNIX_EPOCH;
 use std::{
     collections::{HashMap, HashSet},
+    fs,
     path::PathBuf,
     sync::{
         Arc, Mutex,
@@ -297,6 +299,70 @@ fn cleanup_unreferenced_credentials(
     }
 }
 
+/// Read only directory-entry metadata. `symlink_metadata` intentionally avoids
+/// following child symlinks, so a link to a directory is never made navigable.
+fn list_local_directory_entries(path: &std::path::Path) -> CoreResult<Vec<RemoteEntry>> {
+    if path.as_os_str().is_empty() {
+        return Err(CoreError::InvalidLocalDirectory);
+    }
+
+    let root_metadata = fs::symlink_metadata(path).map_err(|_| CoreError::InvalidLocalDirectory)?;
+    if root_metadata.file_type().is_symlink() || !root_metadata.is_dir() {
+        return Err(CoreError::InvalidLocalDirectory);
+    }
+
+    let entries = fs::read_dir(path).map_err(|_| CoreError::InvalidLocalDirectory)?;
+    let mut result = Vec::new();
+    for entry in entries {
+        let entry = entry.map_err(|_| CoreError::InvalidLocalDirectory)?;
+        let name = entry
+            .file_name()
+            .into_string()
+            .map_err(|_| CoreError::InvalidLocalDirectory)?;
+        let entry_path = entry
+            .path()
+            .into_os_string()
+            .into_string()
+            .map_err(|_| CoreError::InvalidLocalDirectory)?;
+        let metadata =
+            fs::symlink_metadata(entry.path()).map_err(|_| CoreError::InvalidLocalDirectory)?;
+        let kind = if metadata.file_type().is_symlink() {
+            crate::model::RemoteEntryKind::Symlink
+        } else if metadata.is_dir() {
+            crate::model::RemoteEntryKind::Directory
+        } else if metadata.is_file() {
+            crate::model::RemoteEntryKind::File
+        } else {
+            crate::model::RemoteEntryKind::Other
+        };
+        let modified_unix_seconds =
+            metadata
+                .modified()
+                .ok()
+                .map(|modified| match modified.duration_since(UNIX_EPOCH) {
+                    Ok(duration) => duration.as_secs().min(i64::MAX as u64) as i64,
+                    Err(error) => -(error.duration().as_secs().min(i64::MAX as u64) as i64),
+                });
+        result.push(RemoteEntry {
+            name,
+            path: entry_path.into(),
+            kind,
+            size_bytes: (kind != crate::model::RemoteEntryKind::Directory)
+                .then_some(metadata.len()),
+            modified_unix_seconds,
+            permissions: None,
+        });
+    }
+    result.sort_by(|left, right| {
+        let left_is_directory = left.kind == crate::model::RemoteEntryKind::Directory;
+        let right_is_directory = right.kind == crate::model::RemoteEntryKind::Directory;
+        right_is_directory
+            .cmp(&left_is_directory)
+            .then_with(|| left.name.cmp(&right.name))
+    });
+    Ok(result)
+}
+
 #[async_trait]
 impl CoreApi for CoreEngine {
     async fn list_profiles(&self) -> CoreResult<Vec<ConnectionProfile>> {
@@ -396,6 +462,9 @@ impl CoreApi for CoreEngine {
             .list(&path)
             .await
             .map_err(map_protocol)
+    }
+    async fn list_local_directory(&self, path: PathBuf) -> CoreResult<Vec<RemoteEntry>> {
+        list_local_directory_entries(&path)
     }
     async fn create_directory(&self, profile_id: ProfileId, path: RemotePath) -> CoreResult<()> {
         let profile = self.profile(profile_id).await?;
@@ -543,6 +612,71 @@ mod tests {
     };
     use async_trait::async_trait;
     use std::sync::atomic::{AtomicUsize, Ordering};
+
+    #[tokio::test]
+    async fn lists_local_directory_metadata_with_directories_first_and_symlinks_unfollowed() {
+        let temp = tempfile::tempdir().unwrap();
+        std::fs::create_dir(temp.path().join("folder")).unwrap();
+        std::fs::write(temp.path().join("file.txt"), b"payload").unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(temp.path().join("folder"), temp.path().join("folder-link"))
+            .unwrap();
+
+        let engine = CoreEngine::new(config(Arc::new(Calls::default()))).unwrap();
+        let entries = engine
+            .list_local_directory(temp.path().to_path_buf())
+            .await
+            .unwrap();
+        let names = entries
+            .iter()
+            .map(|entry| entry.name.as_str())
+            .collect::<Vec<_>>();
+        #[cfg(unix)]
+        assert_eq!(names, ["folder", "file.txt", "folder-link"]);
+        #[cfg(not(unix))]
+        assert_eq!(names, ["folder", "file.txt"]);
+        assert_eq!(entries[0].kind, crate::model::RemoteEntryKind::Directory);
+        assert_eq!(entries[1].kind, crate::model::RemoteEntryKind::File);
+        assert_eq!(entries[1].size_bytes, Some(7));
+        #[cfg(unix)]
+        assert_eq!(entries[2].kind, crate::model::RemoteEntryKind::Symlink);
+    }
+
+    #[tokio::test]
+    async fn local_directory_listing_rejects_files_missing_paths_and_symlink_roots() {
+        let temp = tempfile::tempdir().unwrap();
+        let file = temp.path().join("file.txt");
+        std::fs::write(&file, b"not a directory").unwrap();
+        let engine = CoreEngine::new(config(Arc::new(Calls::default()))).unwrap();
+
+        assert_eq!(
+            engine.list_local_directory(file).await.unwrap_err(),
+            CoreError::InvalidLocalDirectory
+        );
+        assert_eq!(
+            engine
+                .list_local_directory(temp.path().join("missing"))
+                .await
+                .unwrap_err(),
+            CoreError::InvalidLocalDirectory
+        );
+        #[cfg(unix)]
+        {
+            let link = temp.path().join("directory-link");
+            std::os::unix::fs::symlink(temp.path(), &link).unwrap();
+            assert_eq!(
+                engine.list_local_directory(link).await.unwrap_err(),
+                CoreError::InvalidLocalDirectory
+            );
+        }
+        assert_eq!(
+            engine
+                .list_local_directory(PathBuf::new())
+                .await
+                .unwrap_err(),
+            CoreError::InvalidLocalDirectory
+        );
+    }
 
     #[tokio::test]
     async fn credentials_stay_out_of_profiles_and_cleanup_respects_shared_references() {

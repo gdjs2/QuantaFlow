@@ -97,6 +97,10 @@ export class HttpTransferClient implements TransferClient {
     return this.request<WireEntry[]>("remote/list", { profileId, path }).then((items) => items.map((item) => ({ name: item.name, path: item.path, kind: item.kind, size: item.size_bytes ?? undefined, modifiedAt: item.modified_unix_seconds ? new Date(item.modified_unix_seconds * 1000).toISOString() : undefined })));
   }
 
+  async listLocalDirectory(_path: string): Promise<RemoteEntry[]> {
+    throw new Error("Local directory listing is available only in the desktop app.");
+  }
+
   async enqueueUpload(profileId: string, source: UploadSource, remotePath: string) {
     if (source.kind !== "browser-file") throw new Error("Browser uploads require a selected file.");
     // Browser service transfer contract: multipart POST /api/v1/transfers with

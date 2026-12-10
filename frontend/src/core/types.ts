@@ -78,6 +78,7 @@ export interface TransferClient {
   discoverHosts(options?: DiscoveryOptions): Promise<DiscoveredHost[]>;
   discoverPrivateKeys(options?: DiscoveryOptions): Promise<string[]>;
   listDirectory(profileId: string, path: string): Promise<RemoteEntry[]>;
+  listLocalDirectory(path: string): Promise<RemoteEntry[]>;
   enqueueUpload(profileId: string, source: UploadSource, remotePath: string): Promise<TransferJob>;
   enqueueDownload(profileId: string, remotePath: string, localPath?: string): Promise<TransferJob>;
   listJobs(): Promise<TransferJob[]>;

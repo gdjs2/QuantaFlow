@@ -109,6 +109,33 @@ impl CoreApi for InMemoryCore {
         Ok(Vec::new())
     }
 
+    async fn list_local_directory(&self, path: PathBuf) -> CoreResult<Vec<RemoteEntry>> {
+        let path = path.to_string_lossy();
+        let join_path = |name: &str| {
+            let mut path = PathBuf::from(path.as_ref());
+            path.push(name);
+            path.to_string_lossy().into_owned()
+        };
+        Ok(vec![
+            RemoteEntry {
+                name: "Documents".into(),
+                path: join_path("Documents").into(),
+                kind: crate::model::RemoteEntryKind::Directory,
+                size_bytes: None,
+                modified_unix_seconds: None,
+                permissions: None,
+            },
+            RemoteEntry {
+                name: "example.txt".into(),
+                path: join_path("example.txt").into(),
+                kind: crate::model::RemoteEntryKind::File,
+                size_bytes: Some(0),
+                modified_unix_seconds: None,
+                permissions: None,
+            },
+        ])
+    }
+
     async fn discover_hosts(&self) -> CoreResult<Vec<DiscoveredHost>> {
         Ok(Vec::new())
     }
