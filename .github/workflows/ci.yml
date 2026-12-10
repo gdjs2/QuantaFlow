@@ -3,6 +3,7 @@ name: CI
 on:
   push:
     branches: [main]
+    tags: ["v*"]
   pull_request:
   workflow_dispatch:
 
@@ -112,3 +113,110 @@ jobs:
 
       - name: Check locale coverage
         run: npm --prefix frontend run check:translations
+
+  package-installers:
+    name: Installers (${{ matrix.label }})
+    if: github.event_name != 'pull_request'
+    runs-on: ${{ matrix.runner }}
+    continue-on-error: ${{ matrix.experimental }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: Linux x86-64
+            runner: ubuntu-24.04
+            rust-target: x86_64-unknown-linux-gnu
+            bundles: deb,appimage
+            args: --target x86_64-unknown-linux-gnu --bundles deb,appimage
+            experimental: false
+          - label: macOS aarch64
+            runner: macos-26
+            rust-target: aarch64-apple-darwin
+            bundles: dmg
+            args: --target aarch64-apple-darwin --bundles dmg
+            experimental: false
+          - label: Windows x86-64
+            runner: windows-2025
+            rust-target: x86_64-pc-windows-msvc
+            bundles: nsis,msi
+            args: --target x86_64-pc-windows-msvc --bundles nsis,msi
+            experimental: false
+          - label: Windows aarch64 (experimental)
+            runner: windows-11-arm
+            rust-target: aarch64-pc-windows-msvc
+            bundles: nsis,msi
+            args: --target aarch64-pc-windows-msvc --bundles nsis,msi
+            experimental: true
+
+    # Releases are only created for version tags. Main-branch and manually
+    # dispatched builds publish downloadable workflow artifacts instead.
+    permissions:
+      contents: write
+      actions: write
+
+    steps:
+      - name: Configure Git object format
+        run: git config --global init.defaultObjectFormat sha256
+
+      - name: Check out source
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.ref }}
+
+      - name: Install Linux desktop build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes \
+            build-essential \
+            cmake \
+            curl \
+            file \
+            libayatana-appindicator3-dev \
+            libdbus-1-dev \
+            libgtk-3-dev \
+            libssl-dev \
+            librsvg2-dev \
+            libwebkit2gtk-4.1-dev \
+            libxdo-dev \
+            patchelf \
+            perl \
+            pkg-config \
+            wget
+
+      - name: Install Rust toolchain and target
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.rust-target }}
+
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: installer-${{ matrix.rust-target }}
+
+      - name: Install Node.js 24
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install frontend dependencies
+        run: npm --prefix frontend ci
+
+      - name: Build installers and upload assets
+        uses: tauri-apps/tauri-action@v1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          projectPath: desktop/src-tauri
+          args: ${{ matrix.args }}
+          uploadWorkflowArtifacts: true
+          workflowArtifactNamePattern: QuantaFlow-[platform]-[arch]-[bundle]
+          uploadUpdaterJson: false
+          uploadUpdaterSignatures: false
+          tagName: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || '' }}
+          releaseName: ${{ startsWith(github.ref, 'refs/tags/v') && format('QuantaFlow {0}', github.ref_name) || '' }}
+          releaseBody: ${{ startsWith(github.ref, 'refs/tags/v') && format('Installers for QuantaFlow {0}. These builds are unsigned.', github.ref_name) || '' }}
+          releaseDraft: true
+          prerelease: ${{ contains(github.ref_name, '-') }}
