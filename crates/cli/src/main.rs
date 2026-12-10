@@ -19,6 +19,10 @@ struct Args {
 
 #[derive(Subcommand)]
 enum Command {
+    Credential {
+        #[command(subcommand)]
+        command: CredentialCommand,
+    },
     Profile {
         #[command(subcommand)]
         command: ProfileCommand,
@@ -45,6 +49,19 @@ enum Command {
         limit: usize,
     },
     Discover,
+}
+
+#[derive(Subcommand)]
+enum CredentialCommand {
+    /// Securely prompt for a secret and store it in the OS credential vault.
+    Set {
+        credential_id: String,
+        #[arg(long)]
+        stdin: bool,
+    },
+    Delete {
+        credential_id: String,
+    },
 }
 
 #[derive(Subcommand)]
@@ -103,24 +120,10 @@ impl From<ProtocolArg> for Protocol {
     }
 }
 
-struct NoCredentials;
-#[async_trait::async_trait]
-impl quantaflow_core::protocols::ftp::FtpCredentialProvider for NoCredentials {
-    async fn password(
-        &self,
-        _credential_id: &str,
-    ) -> quantaflow_core::protocols::ProtocolResult<String> {
-        Err(quantaflow_core::protocols::ProtocolError::AuthenticationFailed)
-    }
-}
-
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args = Args::parse();
-    let core: Arc<dyn CoreApi> = Arc::new(CoreEngine::new(CoreConfig::with_system_backends(
-        Arc::new(NoCredentials),
-        None,
-    )?)?);
+    let core: Arc<dyn CoreApi> = Arc::new(CoreEngine::new(CoreConfig::with_system_backends()?)?);
     let output = execute(core.as_ref(), args.command).await?;
     println!("{}", serde_json::to_string_pretty(&output)?);
     Ok(())
@@ -131,6 +134,30 @@ async fn execute(
     command: Command,
 ) -> Result<serde_json::Value, Box<dyn std::error::Error>> {
     let output = match command {
+        Command::Credential {
+            command:
+                CredentialCommand::Set {
+                    credential_id,
+                    stdin,
+                },
+        } => {
+            use std::io::Read;
+            let secret = if stdin {
+                let mut secret = String::new();
+                std::io::stdin().read_to_string(&mut secret)?;
+                secret.trim_end_matches(['\r', '\n']).to_owned()
+            } else {
+                rpassword::prompt_password("Secret: ")?
+            };
+            core.set_credential(credential_id.clone(), secret).await?;
+            serde_json::json!({"stored": credential_id})
+        }
+        Command::Credential {
+            command: CredentialCommand::Delete { credential_id },
+        } => {
+            core.delete_credential(credential_id.clone()).await?;
+            serde_json::json!({"deleted": credential_id})
+        }
         Command::Profile {
             command: ProfileCommand::List,
         } => serde_json::to_value(core.list_profiles().await?)?,

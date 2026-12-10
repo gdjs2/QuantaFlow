@@ -11,11 +11,15 @@ pub mod profile_store;
 mod queue;
 
 pub mod api;
+pub mod credentials;
 pub mod discovery;
 pub mod model;
 pub mod protocols;
 
 pub use api::{CoreApi, CoreError, CoreResult};
+pub use credentials::{
+    CredentialStore, CredentialStoreError, MemoryCredentialStore, SystemCredentialStore,
+};
 pub use engine::{CoreConfig, CoreEngine};
 pub use mock::InMemoryCore;
 pub use profile_store::{JsonProfileStore, MemoryProfileStore, ProfileStore};

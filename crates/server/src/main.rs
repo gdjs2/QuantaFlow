@@ -19,7 +19,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .map(str::to_owned)
         .collect();
 
-    let config = CoreConfig::with_system_backends(Arc::new(NoCredentials), None)?;
+    let config = CoreConfig::with_system_backends()?;
     let core = Arc::new(CoreEngine::new(config)?);
     let app = router(
         core as Arc<dyn CoreApi>,
@@ -34,16 +34,4 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("QuantaFlow service listening on http://{bind}");
     axum::serve(listener, app).await?;
     Ok(())
-}
-
-struct NoCredentials;
-
-#[async_trait::async_trait]
-impl quantaflow_core::protocols::ftp::FtpCredentialProvider for NoCredentials {
-    async fn password(
-        &self,
-        _credential_id: &str,
-    ) -> quantaflow_core::protocols::ProtocolResult<String> {
-        Err(quantaflow_core::protocols::ProtocolError::AuthenticationFailed)
-    }
 }

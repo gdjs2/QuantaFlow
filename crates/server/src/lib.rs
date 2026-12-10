@@ -159,6 +159,39 @@ async fn operation(
             Ok(id) => state.core.delete_profile(id).await.map(|_| Value::Null),
             Err(e) => return bad_request(e),
         },
+        "set_credential" => {
+            if state.token.is_none() {
+                return (
+                    StatusCode::UNAUTHORIZED,
+                    Json(json!({"error":"credential operations require bearer authentication"})),
+                )
+                    .into_response();
+            }
+            match (
+                string_field(&body, &["credential_id", "credentialId"]),
+                string_field(&body, &["secret"]),
+            ) {
+                (Ok(id), Ok(secret)) => state
+                    .core
+                    .set_credential(id, secret)
+                    .await
+                    .map(|_| Value::Null),
+                (Err(e), _) | (_, Err(e)) => return bad_request(e),
+            }
+        }
+        "delete_credential" => {
+            if state.token.is_none() {
+                return (
+                    StatusCode::UNAUTHORIZED,
+                    Json(json!({"error":"credential operations require bearer authentication"})),
+                )
+                    .into_response();
+            }
+            match string_field(&body, &["credential_id", "credentialId"]) {
+                Ok(id) => state.core.delete_credential(id).await.map(|_| Value::Null),
+                Err(e) => return bad_request(e),
+            }
+        }
         "discover_hosts" => {
             let sources = DiscoverySources {
                 additional_config_files: paths_field(
@@ -720,6 +753,21 @@ mod tests {
             response.into_body().collect().await.unwrap().to_bytes(),
             "[]"
         );
+        let response = app
+            .clone()
+            .oneshot(
+                axum::http::Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/core/set_credential")
+                    .header("content-type", "application/json")
+                    .body(Body::from(
+                        json!({"credential_id":"id","secret":"sensitive"}).to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
         let response = app
             .oneshot(
                 axum::http::Request::builder()

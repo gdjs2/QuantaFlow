@@ -134,6 +134,16 @@ impl ConnectionProfile {
         if self.protocol != Protocol::Ftps && self.ftps_mode != FtpsMode::Auto {
             return Err(ProfileValidationError::FtpsModeForNonFtps);
         }
+        match (self.protocol, self.authentication.as_ref()) {
+            (Protocol::Sftp, Some(Authentication::Anonymous))
+            | (
+                Protocol::Ftp | Protocol::Ftps,
+                Some(Authentication::PrivateKey { .. } | Authentication::SshAgent),
+            ) => {
+                return Err(ProfileValidationError::AuthenticationForProtocol);
+            }
+            _ => {}
+        }
         Ok(())
     }
 }
@@ -150,6 +160,8 @@ pub enum ProfileValidationError {
     SftpBackendForNonSftp,
     #[error("FTPS mode can only be selected for FTPS profiles")]
     FtpsModeForNonFtps,
+    #[error("authentication method is not supported by this protocol")]
+    AuthenticationForProtocol,
 }
 
 /// Remote paths are kept as protocol-neutral UTF-8 strings; path joining is

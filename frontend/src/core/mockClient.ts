@@ -87,6 +87,8 @@ export const mockClient: TransferClient = {
     if (index < 0) throw new Error(`Unknown connection profile: ${profileId}`);
     profiles.splice(index, 1);
   },
+  async setCredential() { await delay(); },
+  async deleteCredential() { await delay(); },
   async discoverHosts() {
     await delay();
     return structuredClone(discovered);

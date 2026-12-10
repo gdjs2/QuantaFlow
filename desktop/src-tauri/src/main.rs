@@ -1,10 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use std::sync::Arc;
-
 use quantaflow_core::{
-    model::Protocol,
-    protocols::{ftp::FtpBackend, register_sftp_backends, BackendKey, BackendRegistry},
     ConnectionProfile, CoreApi, CoreConfig, CoreEngine, CoreError, DiscoverySources, JobId,
     ProfileId, QueueLimits, RemotePath, TransferDirection,
 };
@@ -25,6 +21,13 @@ enum CoreRequest {
     },
     DeleteProfile {
         profile_id: ProfileId,
+    },
+    SetCredential {
+        credential_id: String,
+        secret: String,
+    },
+    DeleteCredential {
+        credential_id: String,
     },
     DiscoverHosts,
     GetDiscoverySources,
@@ -110,6 +113,17 @@ async fn core_request(state: State<'_, AppState>, request: CoreRequest) -> Resul
         CoreRequest::DeleteProfile { profile_id } => {
             core.delete_profile(profile_id).await.map(|_| json!(null))
         }
+        CoreRequest::SetCredential {
+            credential_id,
+            secret,
+        } => core
+            .set_credential(credential_id, secret)
+            .await
+            .map(|_| json!(null)),
+        CoreRequest::DeleteCredential { credential_id } => core
+            .delete_credential(credential_id)
+            .await
+            .map(|_| json!(null)),
         CoreRequest::DiscoverHosts => core.discover_hosts().await.map(|value| json!(value)),
         CoreRequest::GetDiscoverySources => {
             core.discovery_sources().await.map(|value| json!(value))
@@ -177,21 +191,7 @@ async fn core_request(state: State<'_, AppState>, request: CoreRequest) -> Resul
 }
 
 fn create_core() -> Result<CoreEngine, String> {
-    let mut backends = BackendRegistry::default();
-    let ftp = Arc::new(FtpBackend::default());
-    for protocol in [Protocol::Ftp, Protocol::Ftps] {
-        backends.register(
-            BackendKey {
-                protocol,
-                sftp_backend: None,
-            },
-            ftp.clone(),
-        );
-    }
-    // The default SFTP profile selects embedded Rust SSH; OpenSSH remains an
-    // explicit advanced option in profile settings.
-    register_sftp_backends(&mut backends, None);
-    CoreEngine::new(CoreConfig::new(backends)?)
+    CoreEngine::new(CoreConfig::with_system_backends()?)
 }
 
 fn main() {

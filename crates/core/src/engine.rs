@@ -13,6 +13,9 @@ use tokio::sync::{Mutex as AsyncMutex, Notify, RwLock};
 
 use crate::{
     api::{CoreApi, CoreError, CoreResult},
+    credentials::{
+        CredentialStore, CredentialStoreError, SystemCredentialStore, provider_adapters,
+    },
     discovery::{HostDiscovery, OpenSshDiscovery},
     model::{
         ConflictPolicy, ConnectionProfile, DiscoveredHost, DiscoverySources, JobId, ProfileId,
@@ -30,6 +33,7 @@ pub struct CoreConfig {
     pub discovery: Arc<dyn HostDiscovery>,
     pub queue_limits: QueueLimits,
     pub discovery_sources: DiscoverySources,
+    pub credential_store: Arc<dyn CredentialStore>,
 }
 impl CoreConfig {
     /// Shared constructor for desktop, service, and CLI runtimes. Callers may
@@ -41,15 +45,18 @@ impl CoreConfig {
             discovery: Arc::new(OpenSshDiscovery),
             queue_limits: QueueLimits::default(),
             discovery_sources: DiscoverySources::default(),
+            credential_store: Arc::new(SystemCredentialStore),
         })
     }
     /// Construct the built-in FTP/FTPS and both SFTP backends with injected
     /// credential resolvers. The same config can be used by desktop, CLI, or
     /// a long-running HTTP service.
-    pub fn with_system_backends(
-        ftp_credentials: Arc<dyn crate::protocols::ftp::FtpCredentialProvider>,
-        sftp_credentials: Option<Arc<dyn crate::protocols::SftpCredentialProvider>>,
-    ) -> Result<Self, String> {
+    pub fn with_system_backends() -> Result<Self, String> {
+        Self::with_credential_backends(Arc::new(SystemCredentialStore))
+    }
+    /// Construct the built-in backends around an injected, testable vault.
+    pub fn with_credential_backends(store: Arc<dyn CredentialStore>) -> Result<Self, String> {
+        let (ftp_credentials, sftp_credentials) = provider_adapters(store.clone());
         let mut backends = BackendRegistry::default();
         let ftp = Arc::new(crate::protocols::ftp::FtpBackend::new(ftp_credentials));
         for protocol in [crate::model::Protocol::Ftp, crate::model::Protocol::Ftps] {
@@ -61,11 +68,17 @@ impl CoreConfig {
                 ftp.clone(),
             );
         }
-        crate::protocols::register_sftp_backends(&mut backends, sftp_credentials);
-        Self::new(backends)
+        crate::protocols::register_sftp_backends(&mut backends, Some(sftp_credentials));
+        let mut config = Self::new(backends)?;
+        config.credential_store = store;
+        Ok(config)
     }
     pub fn with_profile_store(mut self, store: Arc<dyn ProfileStore>) -> Self {
         self.profile_store = store;
+        self
+    }
+    pub fn with_credential_store(mut self, store: Arc<dyn CredentialStore>) -> Self {
+        self.credential_store = store;
         self
     }
     pub fn with_discovery(mut self, discovery: Arc<dyn HostDiscovery>) -> Self {
@@ -84,6 +97,8 @@ impl CoreConfig {
 
 struct Inner {
     profiles: Arc<dyn ProfileStore>,
+    credentials: Arc<dyn CredentialStore>,
+    credential_cleanup: AsyncMutex<()>,
     backends: BackendRegistry,
     discovery: Arc<dyn HostDiscovery>,
     sources: RwLock<DiscoverySources>,
@@ -107,6 +122,8 @@ impl CoreEngine {
         Ok(Self {
             inner: Arc::new(Inner {
                 profiles: config.profile_store,
+                credentials: config.credential_store,
+                credential_cleanup: AsyncMutex::new(()),
                 backends: config.backends,
                 discovery: config.discovery,
                 sources: RwLock::new(config.discovery_sources),
@@ -240,6 +257,46 @@ fn map_protocol(error: ProtocolError) -> CoreError {
     CoreError::Internal(error.to_string())
 }
 
+fn map_credential_error(error: CredentialStoreError) -> CoreError {
+    match error {
+        CredentialStoreError::Unavailable => {
+            CoreError::Internal("credential vault is unavailable".into())
+        }
+        CredentialStoreError::NotFound => CoreError::Internal("credential is not available".into()),
+    }
+}
+
+fn credential_ids(profile: &ConnectionProfile) -> Vec<String> {
+    match profile.authentication.as_ref() {
+        Some(crate::model::Authentication::Password { credential_id }) => {
+            vec![credential_id.clone()]
+        }
+        Some(crate::model::Authentication::PrivateKey {
+            passphrase_credential_id: Some(id),
+            ..
+        }) => vec![id.clone()],
+        _ => Vec::new(),
+    }
+}
+
+fn cleanup_unreferenced_credentials(
+    profiles: &[ConnectionProfile],
+    candidates: impl IntoIterator<Item = String>,
+    store: &dyn CredentialStore,
+) {
+    for id in candidates {
+        if !profiles
+            .iter()
+            .any(|profile| credential_ids(profile).iter().any(|saved| saved == &id))
+        {
+            // Profile operations have already succeeded. A vault outage must
+            // not roll them back; the sanitized vault error is intentionally
+            // not logged because backend errors can contain platform details.
+            let _ = store.delete(&id);
+        }
+    }
+}
+
 #[async_trait]
 impl CoreApi for CoreEngine {
     async fn list_profiles(&self) -> CoreResult<Vec<ConnectionProfile>> {
@@ -248,25 +305,82 @@ impl CoreApi for CoreEngine {
         Ok(profiles)
     }
     async fn save_profile(&self, profile: ConnectionProfile) -> CoreResult<()> {
+        let _guard = self.inner.credential_cleanup.lock().await;
         profile
             .validate()
             .map_err(|e| CoreError::InvalidProfile(e.to_string()))?;
+        let previous = self
+            .inner
+            .profiles
+            .load()
+            .map_err(CoreError::Internal)?
+            .into_iter()
+            .find(|saved| saved.id == profile.id);
         self.inner
             .profiles
             .save(&profile)
-            .map_err(CoreError::Internal)
+            .map_err(CoreError::Internal)?;
+        if let Some(previous) = previous {
+            let old = credential_ids(&previous);
+            let current = credential_ids(&profile);
+            let candidates = old.into_iter().filter(|id| !current.contains(id));
+            let saved = self.inner.profiles.load().map_err(CoreError::Internal)?;
+            cleanup_unreferenced_credentials(&saved, candidates, self.inner.credentials.as_ref());
+        }
+        Ok(())
     }
     async fn delete_profile(&self, profile_id: ProfileId) -> CoreResult<()> {
+        let _guard = self.inner.credential_cleanup.lock().await;
+        let previous = self
+            .inner
+            .profiles
+            .load()
+            .map_err(CoreError::Internal)?
+            .into_iter()
+            .find(|profile| profile.id == profile_id);
         if self
             .inner
             .profiles
             .delete(profile_id)
             .map_err(CoreError::Internal)?
         {
+            if let Some(previous) = previous {
+                let remaining = self.inner.profiles.load().map_err(CoreError::Internal)?;
+                cleanup_unreferenced_credentials(
+                    &remaining,
+                    credential_ids(&previous),
+                    self.inner.credentials.as_ref(),
+                );
+            }
             Ok(())
         } else {
             Err(CoreError::ProfileNotFound(profile_id))
         }
+    }
+    async fn set_credential(&self, credential_id: String, secret: String) -> CoreResult<()> {
+        if credential_id.trim().is_empty() || secret.is_empty() {
+            return Err(CoreError::InvalidProfile(
+                "credential ID and secret are required".into(),
+            ));
+        }
+        self.inner
+            .credentials
+            .set(&credential_id, &secret)
+            .map_err(map_credential_error)
+    }
+    async fn delete_credential(&self, credential_id: String) -> CoreResult<()> {
+        let _guard = self.inner.credential_cleanup.lock().await;
+        let profiles = self.inner.profiles.load().map_err(CoreError::Internal)?;
+        if profiles
+            .iter()
+            .any(|profile| credential_ids(profile).contains(&credential_id))
+        {
+            return Ok(());
+        }
+        self.inner
+            .credentials
+            .delete(&credential_id)
+            .map_err(map_credential_error)
     }
     async fn list_directory(
         &self,
@@ -429,6 +543,71 @@ mod tests {
     };
     use async_trait::async_trait;
     use std::sync::atomic::{AtomicUsize, Ordering};
+
+    #[tokio::test]
+    async fn credentials_stay_out_of_profiles_and_cleanup_respects_shared_references() {
+        let profiles = Arc::new(crate::profile_store::MemoryProfileStore::default());
+        let vault = Arc::new(crate::credentials::MemoryCredentialStore::default());
+        let engine = CoreEngine::new(
+            CoreConfig::new(BackendRegistry::default())
+                .unwrap()
+                .with_profile_store(profiles.clone())
+                .with_credential_store(vault.clone()),
+        )
+        .unwrap();
+        let secret = "sensitive-example-secret";
+        engine
+            .set_credential("shared".into(), secret.into())
+            .await
+            .unwrap();
+        let mut one = ConnectionProfile::new("one", Protocol::Ftp, "one.test");
+        one.authentication = Some(crate::model::Authentication::Password {
+            credential_id: "shared".into(),
+        });
+        let mut two = ConnectionProfile::new("two", Protocol::Ftp, "two.test");
+        two.authentication = one.authentication.clone();
+        engine.save_profile(one.clone()).await.unwrap();
+        engine.save_profile(two.clone()).await.unwrap();
+        let serialized = serde_json::to_string(&engine.list_profiles().await.unwrap()).unwrap();
+        assert!(!serialized.contains(secret));
+        assert!(serialized.contains("shared"));
+        engine.delete_profile(one.id).await.unwrap();
+        assert_eq!(vault.get("shared").unwrap(), secret);
+        engine.delete_credential("shared".into()).await.unwrap();
+        assert_eq!(vault.get("shared").unwrap(), secret);
+        engine.delete_profile(two.id).await.unwrap();
+        assert!(matches!(
+            vault.get("shared"),
+            Err(CredentialStoreError::NotFound)
+        ));
+    }
+
+    #[tokio::test]
+    async fn credential_vault_errors_never_include_secrets() {
+        struct FailingVault;
+        impl CredentialStore for FailingVault {
+            fn set(&self, _id: &str, _secret: &str) -> Result<(), CredentialStoreError> {
+                Err(CredentialStoreError::Unavailable)
+            }
+            fn get(&self, _id: &str) -> Result<String, CredentialStoreError> {
+                Err(CredentialStoreError::Unavailable)
+            }
+            fn delete(&self, _id: &str) -> Result<(), CredentialStoreError> {
+                Err(CredentialStoreError::Unavailable)
+            }
+        }
+        let engine = CoreEngine::new(
+            CoreConfig::new(BackendRegistry::default())
+                .unwrap()
+                .with_credential_store(Arc::new(FailingVault)),
+        )
+        .unwrap();
+        let error = engine
+            .set_credential("id".into(), "must-not-leak".into())
+            .await
+            .unwrap_err();
+        assert!(!error.to_string().contains("must-not-leak"));
+    }
 
     #[derive(Default)]
     struct Calls {

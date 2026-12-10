@@ -6,6 +6,8 @@ export type CoreRequest =
   | { operation: "list_profiles" }
   | { operation: "save_profile"; profile: WireProfile }
   | { operation: "delete_profile"; profile_id: string }
+  | { operation: "set_credential"; credential_id: string; secret: string }
+  | { operation: "delete_credential"; credential_id: string }
   | { operation: "discover_hosts" }
   | { operation: "set_discovery_sources"; sources: { additional_config_files: string[]; additional_key_files: string[] } }
   | { operation: "discover_private_keys" }
@@ -86,6 +88,9 @@ export class TauriTransferClient implements TransferClient {
   async deleteProfile(profileId: string) {
     await this.request<void>({ operation: "delete_profile", profile_id: profileId });
   }
+
+  setCredential(credentialId: string, secret: string) { return this.request<void>({ operation: "set_credential", credential_id: credentialId, secret }); }
+  deleteCredential(credentialId: string) { return this.request<void>({ operation: "delete_credential", credential_id: credentialId }); }
 
   async discoverHosts(options?: DiscoveryOptions): Promise<DiscoveredHost[]> {
     await this.setDiscoveryOptions(options);

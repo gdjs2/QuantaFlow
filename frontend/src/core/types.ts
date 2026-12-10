@@ -3,6 +3,11 @@ export type SftpBackend = "embedded" | "openssh";
 export type FtpsMode = "explicit" | "implicit" | "auto";
 export type TransferDirection = "upload" | "download";
 export type TransferStatus = "queued" | "running" | "completed" | "failed" | "cancelled";
+export type Authentication =
+  | { kind: "password"; credential_id: string }
+  | { kind: "private_key"; key_path: string; passphrase_credential_id: string | null }
+  | { kind: "ssh_agent" }
+  | { kind: "anonymous" };
 
 export interface ConnectionProfile {
   id: string;
@@ -15,7 +20,7 @@ export interface ConnectionProfile {
   sftpBackend: SftpBackend;
   /** Auto mode negotiates TLS only; it must never retry as plain FTP. */
   ftpsMode: FtpsMode;
-  authentication?: { kind: string; [key: string]: unknown } | null;
+  authentication?: Authentication | null;
   initialRemoteDirectory?: string | null;
   discovered?: boolean;
 }
@@ -68,6 +73,8 @@ export interface TransferClient {
   listProfiles(): Promise<ConnectionProfile[]>;
   saveProfile(profile: ConnectionProfile): Promise<void>;
   deleteProfile(profileId: string): Promise<void>;
+  setCredential(credentialId: string, secret: string): Promise<void>;
+  deleteCredential(credentialId: string): Promise<void>;
   discoverHosts(options?: DiscoveryOptions): Promise<DiscoveredHost[]>;
   discoverPrivateKeys(options?: DiscoveryOptions): Promise<string[]>;
   listDirectory(profileId: string, path: string): Promise<RemoteEntry[]>;

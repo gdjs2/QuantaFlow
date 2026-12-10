@@ -14,6 +14,8 @@ class MissingBrowserServiceClient implements TransferClient {
   async listProfiles() { return this.unavailable(); }
   async saveProfile() { return this.unavailable(); }
   async deleteProfile() { return this.unavailable(); }
+  async setCredential() { return this.unavailable(); }
+  async deleteCredential() { return this.unavailable(); }
   async discoverHosts() { return this.unavailable(); }
   async discoverPrivateKeys() { return this.unavailable(); }
   async listDirectory() { return this.unavailable(); }

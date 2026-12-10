@@ -34,6 +34,9 @@ pub trait CoreApi: Send + Sync {
     async fn list_profiles(&self) -> CoreResult<Vec<ConnectionProfile>>;
     async fn save_profile(&self, profile: ConnectionProfile) -> CoreResult<()>;
     async fn delete_profile(&self, profile_id: ProfileId) -> CoreResult<()>;
+    /// Store a secret under an opaque ID in the configured OS vault.
+    async fn set_credential(&self, credential_id: String, secret: String) -> CoreResult<()>;
+    async fn delete_credential(&self, credential_id: String) -> CoreResult<()>;
     async fn list_directory(
         &self,
         profile_id: ProfileId,

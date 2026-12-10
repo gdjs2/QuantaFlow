@@ -86,6 +86,13 @@ impl CoreApi for InMemoryCore {
             .ok_or(CoreError::ProfileNotFound(profile_id))
     }
 
+    async fn set_credential(&self, _credential_id: String, _secret: String) -> CoreResult<()> {
+        Err(CoreError::NotImplemented)
+    }
+    async fn delete_credential(&self, _credential_id: String) -> CoreResult<()> {
+        Err(CoreError::NotImplemented)
+    }
+
     async fn list_directory(
         &self,
         profile_id: ProfileId,

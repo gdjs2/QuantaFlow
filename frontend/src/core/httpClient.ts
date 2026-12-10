@@ -60,6 +60,9 @@ export class HttpTransferClient implements TransferClient {
     return this.request<void>("delete_profile", { profile_id: profileId });
   }
 
+  setCredential(credentialId: string, secret: string) { return this.request<void>("set_credential", { credential_id: credentialId, secret }); }
+  deleteCredential(credentialId: string) { return this.request<void>("delete_credential", { credential_id: credentialId }); }
+
   discoverHosts(options?: DiscoveryOptions) {
     return this.request<WireHost[]>("discover_hosts", options ? {
       extra_config_paths: options.extraConfigPaths, extra_key_paths: options.extraKeyPaths,
