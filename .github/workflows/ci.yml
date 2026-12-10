@@ -40,6 +40,12 @@ jobs:
             experimental: true
 
     steps:
+      - name: Configure Git object format
+        # GitHub serves this repository using SHA-256 objects. actions/checkout
+        # initializes an empty repository before fetching, so set the format
+        # first to prevent SHA-1/SHA-256 mismatches on hosted runners.
+        run: git config --global init.defaultObjectFormat sha256
+
       - name: Check out source
         uses: actions/checkout@v4
         with:

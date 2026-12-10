@@ -3,7 +3,8 @@
 The GitHub Actions workflow in `.github/workflows/ci.yml` runs the same Rust
 workspace and frontend checks on every supported desktop target. Each runner
 uses stable Rust (with `rustfmt` and `clippy`) and Node.js 24; Cargo and npm
-dependencies are cached between runs.
+dependencies are cached between runs. The workflow initializes Git clones with
+the SHA-256 object format used by this GitHub repository before checkout.
 
 ## Target matrix
 
