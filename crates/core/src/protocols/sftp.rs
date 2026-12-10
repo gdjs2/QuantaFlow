@@ -282,10 +282,12 @@ async fn authenticate_agent(
         AgentClient::connect_named_pipe(path)
             .await
             .map_err(|_| ProtocolError::AuthenticationFailed)?
+            .dynamic()
     } else {
         AgentClient::connect_pageant()
             .await
             .map_err(|_| ProtocolError::AuthenticationFailed)?
+            .dynamic()
     };
     #[cfg(not(any(unix, windows)))]
     return Err(ProtocolError::AuthenticationFailed);
