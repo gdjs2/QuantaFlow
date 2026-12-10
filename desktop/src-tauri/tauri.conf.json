@@ -27,7 +27,7 @@
   "bundle": {
     "active": true,
     "targets": "all",
-    "category": "Network",
+    "category": "Utility",
     "shortDescription": "Cross-platform file transfer client",
     "longDescription": "A native desktop and browser-capable client for FTP, FTPS, and SFTP transfers."
   }
