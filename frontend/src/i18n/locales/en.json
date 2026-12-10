@@ -14,6 +14,17 @@
     "saving": "Saving…",
     "delete": "Delete"
   },
+  "auth": {
+    "title": "Authenticate with the transfer service",
+    "description": "Enter the bearer token provided by your service administrator. It is kept only for this browser tab session.",
+    "tokenLabel": "Bearer token",
+    "tokenAria": "Browser service bearer token",
+    "continue": "Save and retry",
+    "logout": "Sign out",
+    "logoutAria": "Sign out of the browser transfer service",
+    "loggedOut": "Signed out of the browser transfer service.",
+    "storeFailed": "Could not store the token for this browser session. Check your browser storage settings."
+  },
   "connections": {
     "workspace": "Workspace",
     "title": "Connections",

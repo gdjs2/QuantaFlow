@@ -1,4 +1,5 @@
 import type { ConnectionProfile, DiscoveryOptions, RemoteEntry, TransferClient, TransferDirection, TransferJob, UploadSource } from "./types";
+import { clearBrowserBearerToken, getBrowserBearerToken, requestBrowserBearerToken } from "./browserAuth";
 
 interface WireProfile extends Omit<ConnectionProfile, "sftpBackend" | "ftpsMode" | "initialRemoteDirectory"> {
   sftp_backend: ConnectionProfile["sftpBackend"];
@@ -29,19 +30,32 @@ export class HttpTransferClient implements TransferClient {
   private readonly scheduledDownloads = new Set<string>();
   private readonly savedDownloads = new Set<string>();
   private readonly pendingDownloads = new Set<string>();
-  constructor(private readonly baseUrl: string, private readonly token?: string) {}
+  constructor(private readonly baseUrl: string) {}
 
-  private get headers(): Record<string, string> {
-    return this.token ? { authorization: `Bearer ${this.token}` } : {};
+  private async fetchAuthorized(url: string, init: RequestInit): Promise<Response> {
+    for (;;) {
+      // Read the session token for every attempt so login/logout takes effect immediately.
+      const token = getBrowserBearerToken();
+      const headers = new Headers(init.headers);
+      if (token) headers.set("authorization", `Bearer ${token}`);
+      else headers.delete("authorization");
+      const response = await fetch(url, { ...init, headers });
+      if (response.status !== 401) return response;
+
+      // A concurrent request may already have replaced this rejected token.
+      if (getBrowserBearerToken() === token) clearBrowserBearerToken();
+      const newerToken = getBrowserBearerToken();
+      if (newerToken && newerToken !== token) continue;
+
+      const submittedToken = await requestBrowserBearerToken();
+      if (!submittedToken) return response;
+    }
   }
 
   private async request<T>(operation: string, payload?: Record<string, unknown>): Promise<T> {
-    const response = await fetch(`${this.baseUrl.replace(/\/$/, "")}/api/v1/core/${operation}`, {
+    const response = await this.fetchAuthorized(`${this.baseUrl.replace(/\/$/, "")}/api/v1/core/${operation}`, {
       method: "POST",
-      headers: {
-        "content-type": "application/json",
-        ...this.headers,
-      },
+      headers: { "content-type": "application/json" },
       body: JSON.stringify(payload ?? {}),
     });
     if (!response.ok) throw new Error(`Service request failed (${response.status})`);
@@ -92,8 +106,8 @@ export class HttpTransferClient implements TransferClient {
     body.set("direction", "upload");
     body.set("remotePath", remotePath);
     body.set("file", source.file, source.file.name);
-    const response = await fetch(`${this.baseUrl.replace(/\/$/, "")}/api/v1/transfers`, {
-      method: "POST", headers: this.headers, body,
+    const response = await this.fetchAuthorized(`${this.baseUrl.replace(/\/$/, "")}/api/v1/transfers`, {
+      method: "POST", body,
     });
     if (!response.ok) throw new Error(`Service request failed (${response.status})`);
     return fromWireJob(await response.json() as WireJob);
@@ -102,8 +116,8 @@ export class HttpTransferClient implements TransferClient {
   async enqueueDownload(profileId: string, remotePath: string) {
     // Browser downloads omit a local path; the completed job is fetched as a
     // Blob from GET /api/v1/transfers/{jobId}/download and saved by the browser.
-    const response = await fetch(`${this.baseUrl.replace(/\/$/, "")}/api/v1/transfers`, {
-      method: "POST", headers: { "content-type": "application/json", ...this.headers },
+    const response = await this.fetchAuthorized(`${this.baseUrl.replace(/\/$/, "")}/api/v1/transfers`, {
+      method: "POST", headers: { "content-type": "application/json" },
       body: JSON.stringify({ profileId, direction: "download", remotePath }),
     });
     if (!response.ok) throw new Error(`Service request failed (${response.status})`);
@@ -122,7 +136,7 @@ export class HttpTransferClient implements TransferClient {
     if (this.savedDownloads.has(job.id) || this.pendingDownloads.has(job.id)) return;
     this.pendingDownloads.add(job.id);
     try {
-      const response = await fetch(`${this.baseUrl.replace(/\/$/, "")}/api/v1/transfers/${encodeURIComponent(job.id)}/download`, { headers: this.headers });
+      const response = await this.fetchAuthorized(`${this.baseUrl.replace(/\/$/, "")}/api/v1/transfers/${encodeURIComponent(job.id)}/download`, {});
       if (!response.ok) throw new Error(`Download failed (${response.status})`);
       const blob = await response.blob();
       const url = URL.createObjectURL(blob);

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { isTauri } from "@tauri-apps/api/core";
 import { open as openFileDialog, save as saveFileDialog } from "@tauri-apps/plugin-dialog";
 import { useTranslation } from "react-i18next";
+import { BROWSER_AUTH_CHANGED_EVENT, BROWSER_AUTH_REQUIRED_EVENT, cancelBrowserBearerPrompt, clearBrowserBearerToken, hasBrowserBearerToken, submitBrowserBearerToken } from "../core/browserAuth";
 import { createTransferClient } from "../core/createClient";
 import type { Authentication, ConnectionProfile, Protocol, RemoteEntry, SftpBackend, FtpsMode, TransferClient, TransferDirection, TransferJob } from "../core/types";
 
@@ -67,6 +68,10 @@ export default function App() {
   const [concurrency, setConcurrency] = useState(2);
   const [queueSettingsOpen, setQueueSettingsOpen] = useState(false);
   const [actionBusy, setActionBusy] = useState(false);
+  const [authPromptOpen, setAuthPromptOpen] = useState(false);
+  const [authBearerInput, setAuthBearerInput] = useState("");
+  const [authPromptError, setAuthPromptError] = useState("");
+  const [hasAuthToken, setHasAuthToken] = useState(() => !isTauri() && hasBrowserBearerToken());
   const selectedProfile = useMemo(() => profiles.find((profile) => profile.id === selectedId), [profiles, selectedId]);
   const visibleEntries = useMemo(() => entries.filter((entry) => entry.name.toLocaleLowerCase().includes(filter.toLocaleLowerCase())), [entries, filter]);
   const runtimeLabel = isTauri() ? t("app.desktop") : import.meta.env.VITE_QUANTAFLOW_MODE === "mock" ? t("app.demo") : t("app.browser");
@@ -81,6 +86,18 @@ export default function App() {
   }
 
   useEffect(() => { void refresh(); }, []);
+  useEffect(() => {
+    if (isTauri()) return;
+    const onAuthRequired = () => { setAuthPromptOpen(true); setAuthBearerInput(""); setAuthPromptError(""); };
+    const onAuthChanged = () => setHasAuthToken(hasBrowserBearerToken());
+    window.addEventListener(BROWSER_AUTH_REQUIRED_EVENT, onAuthRequired);
+    window.addEventListener(BROWSER_AUTH_CHANGED_EVENT, onAuthChanged);
+    return () => {
+      window.removeEventListener(BROWSER_AUTH_REQUIRED_EVENT, onAuthRequired);
+      window.removeEventListener(BROWSER_AUTH_CHANGED_EVENT, onAuthChanged);
+      cancelBrowserBearerPrompt();
+    };
+  }, []);
   useEffect(() => { storePaths("quantaflow-extra-ssh-configs", extraConfigPaths); }, [extraConfigPaths]);
   useEffect(() => { storePaths("quantaflow-extra-ssh-keys", extraKeyPaths); }, [extraKeyPaths]);
   useEffect(() => {
@@ -176,6 +193,27 @@ export default function App() {
     finally { setActionBusy(false); }
   }
 
+  function submitBearerToken(event: FormEvent) {
+    event.preventDefault();
+    try {
+      submitBrowserBearerToken(authBearerInput);
+      setAuthPromptOpen(false); setAuthBearerInput(""); setAuthPromptError("");
+    } catch {
+      setAuthPromptError(t("auth.storeFailed"));
+    }
+  }
+
+  function cancelBearerPrompt() {
+    cancelBrowserBearerPrompt();
+    setAuthPromptOpen(false); setAuthBearerInput(""); setAuthPromptError("");
+  }
+
+  function logOutOfBrowserService() {
+    clearBrowserBearerToken();
+    setHasAuthToken(false);
+    setNotice(t("auth.loggedOut"));
+  }
+
   async function discoverHosts() {
     setActionBusy(true); setError("");
     try {
@@ -216,6 +254,7 @@ export default function App() {
     <header className="topbar">
       <a className="brand" href="#workspace" aria-label={t("app.home")}><span className="brand-mark" aria-hidden="true">Q</span><span>{t("app.name")}</span></a>
       <div className="topbar-right"><span className="connection-indicator"><span aria-hidden="true" /> {runtimeLabel}</span>
+        {!isTauri() && hasAuthToken && <button className="text-button auth-logout" type="button" aria-label={t("auth.logoutAria")} onClick={logOutOfBrowserService}>{t("auth.logout")}</button>}
         <label className="language-control"><span className="sr-only">{t("app.language")}</span><select aria-label={t("app.language")} value={i18n.resolvedLanguage === "zh-CN" ? "zh-CN" : "en"} onChange={(event) => void i18n.changeLanguage(event.target.value)}><option value="en">English</option><option value="zh-CN">简体中文</option></select></label>
         <button className="icon-button" type="button" aria-label={t("app.refresh")} onClick={() => void refresh()} disabled={busy}>↻</button>
       </div>
@@ -298,6 +337,7 @@ export default function App() {
       <label>{t("files.remotePath")}<input required value={remotePath} onChange={(event) => setRemotePath(event.target.value)} /></label>{error && <p className="form-error" role="alert">{error}</p>}<div className="dialog-actions"><button className="secondary-button" type="button" onClick={() => setTransferDirection(null)}>{t("app.cancel")}</button><button className="primary-button" type="submit" disabled={actionBusy}>{actionBusy ? t("queue.adding") : t("queue.addTransfer")}</button></div>
     </form></div>}
     {queueSettingsOpen && <div className="modal-backdrop" role="presentation"><form className="dialog compact-dialog" aria-labelledby="queue-settings-title" onSubmit={(event) => void applyConcurrency(event)}><div className="dialog-heading"><h2 id="queue-settings-title">{t("queue.settings")}</h2><button type="button" className="dialog-close" aria-label={t("app.dismiss")} onClick={() => setQueueSettingsOpen(false)}>×</button></div><label>{t("queue.concurrency")}<select value={concurrency} onChange={(event) => setConcurrency(Number(event.target.value))}>{[1, 2, 3, 4, 5, 6, 7, 8].map((value) => <option value={value} key={value}>{value}</option>)}</select></label>{error && <p className="form-error" role="alert">{error}</p>}<div className="dialog-actions"><button className="secondary-button" type="button" onClick={() => setQueueSettingsOpen(false)}>{t("app.cancel")}</button><button className="primary-button" type="submit" disabled={actionBusy}>{actionBusy ? t("app.saving") : t("app.save")}</button></div></form></div>}
+    {!isTauri() && authPromptOpen && <div className="modal-backdrop auth-backdrop" role="presentation"><form className="dialog compact-dialog auth-dialog" role="dialog" aria-modal="true" aria-labelledby="browser-auth-title" onSubmit={submitBearerToken}><div className="dialog-heading"><h2 id="browser-auth-title">{t("auth.title")}</h2></div><p className="muted">{t("auth.description")}</p><label>{t("auth.tokenLabel")}<input type="password" autoFocus autoComplete="off" required value={authBearerInput} onChange={(event) => setAuthBearerInput(event.target.value)} aria-label={t("auth.tokenAria")} /></label>{authPromptError && <p className="form-error" role="alert">{authPromptError}</p>}<div className="dialog-actions"><button className="secondary-button" type="button" onClick={cancelBearerPrompt}>{t("app.cancel")}</button><button className="primary-button" type="submit">{t("auth.continue")}</button></div></form></div>}
     {notice && <div className="toast" role="status"><span>{notice}</span><button type="button" aria-label={t("app.dismiss")} onClick={() => setNotice("")}>×</button></div>}
   </main>;
 }
