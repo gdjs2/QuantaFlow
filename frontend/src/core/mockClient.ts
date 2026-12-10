@@ -91,6 +91,10 @@ export const mockClient: TransferClient = {
     await delay();
     return structuredClone(discovered);
   },
+  async discoverPrivateKeys(options) {
+    await delay();
+    return [...new Set([...discovered.flatMap((host) => host.identityFiles), ...(options?.extraKeyPaths ?? [])])];
+  },
   async listDirectory() {
     await delay();
     return structuredClone(entries);

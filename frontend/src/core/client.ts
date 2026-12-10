@@ -88,15 +88,7 @@ export class TauriTransferClient implements TransferClient {
   }
 
   async discoverHosts(options?: DiscoveryOptions): Promise<DiscoveredHost[]> {
-    if (options) {
-      await this.request<void>({
-        operation: "set_discovery_sources",
-        sources: {
-          additional_config_files: options.extraConfigPaths,
-          additional_key_files: options.extraKeyPaths,
-        },
-      });
-    }
+    await this.setDiscoveryOptions(options);
     return (await this.request<WireHost[]>({ operation: "discover_hosts" })).map((host) => ({
       alias: host.alias,
       hostname: host.hostname,
@@ -105,6 +97,22 @@ export class TauriTransferClient implements TransferClient {
       identityFiles: host.identity_files,
       sourceFile: host.source_file,
     }));
+  }
+
+  async discoverPrivateKeys(options?: DiscoveryOptions) {
+    await this.setDiscoveryOptions(options);
+    return this.request<string[]>({ operation: "discover_private_keys" });
+  }
+
+  private async setDiscoveryOptions(options?: DiscoveryOptions) {
+    if (!options) return;
+    await this.request<void>({
+      operation: "set_discovery_sources",
+      sources: {
+        additional_config_files: options.extraConfigPaths,
+        additional_key_files: options.extraKeyPaths,
+      },
+    });
   }
 
   async listDirectory(profileId: string, path: string) {

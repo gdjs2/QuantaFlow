@@ -55,6 +55,10 @@
     "removeSshConfigPath": "移除 SSH 配置文件路径 {{path}}",
     "removeSshKeyPath": "移除私钥路径 {{path}}",
     "discoveredHosts": "已发现的主机（{{count}}）",
+    "discoveredKeys": "发现 {{count}} 个私钥文件",
+    "sshIdentity": "SSH 身份密钥",
+    "sshIdentityFor": "{{name}} 的 SSH 身份密钥",
+    "useDefaultSshIdentity": "使用 SSH 配置或代理",
     "saveDiscovered": "将 {{name}} 保存为连接",
     "discoveredSaved": "已将 {{name}} 保存为 SFTP 连接。"
   },

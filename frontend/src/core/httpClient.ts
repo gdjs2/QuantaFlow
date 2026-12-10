@@ -69,6 +69,13 @@ export class HttpTransferClient implements TransferClient {
     })));
   }
 
+  discoverPrivateKeys(options?: DiscoveryOptions) {
+    return this.request<string[]>("discover_private_keys", options ? {
+      extra_config_paths: options.extraConfigPaths,
+      extra_key_paths: options.extraKeyPaths,
+    } : {});
+  }
+
   listDirectory(profileId: string, path: string) {
     return this.request<WireEntry[]>("remote/list", { profileId, path }).then((items) => items.map((item) => ({ name: item.name, path: item.path, kind: item.kind, size: item.size_bytes ?? undefined, modifiedAt: item.modified_unix_seconds ? new Date(item.modified_unix_seconds * 1000).toISOString() : undefined })));
   }

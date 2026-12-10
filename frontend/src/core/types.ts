@@ -69,6 +69,7 @@ export interface TransferClient {
   saveProfile(profile: ConnectionProfile): Promise<void>;
   deleteProfile(profileId: string): Promise<void>;
   discoverHosts(options?: DiscoveryOptions): Promise<DiscoveredHost[]>;
+  discoverPrivateKeys(options?: DiscoveryOptions): Promise<string[]>;
   listDirectory(profileId: string, path: string): Promise<RemoteEntry[]>;
   enqueueUpload(profileId: string, source: UploadSource, remotePath: string): Promise<TransferJob>;
   enqueueDownload(profileId: string, remotePath: string, localPath?: string): Promise<TransferJob>;

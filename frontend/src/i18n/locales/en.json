@@ -55,6 +55,10 @@
     "removeSshConfigPath": "Remove SSH config path {{path}}",
     "removeSshKeyPath": "Remove private key path {{path}}",
     "discoveredHosts": "Discovered hosts ({{count}})",
+    "discoveredKeys": "{{count}} private key file(s) found",
+    "sshIdentity": "SSH identity",
+    "sshIdentityFor": "SSH identity for {{name}}",
+    "useDefaultSshIdentity": "Use SSH config or agent",
     "saveDiscovered": "Save {{name}} as a connection",
     "discoveredSaved": "Saved {{name}} as an SFTP connection."
   },

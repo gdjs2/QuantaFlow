@@ -57,6 +57,8 @@ button:focus-visible, input:focus-visible, a:focus-visible { outline: 3px solid 
 .discovered-hosts article strong { color: var(--ink); font-size: 11px; }
 .discovered-hosts article > span { color: #758291; font-size: 9px; overflow-wrap: anywhere; }
 .discovered-hosts .text-button { justify-self: start; padding: 3px 0; font-size: 10px; }
+.discovered-key-choice { display: grid; grid-template-columns: 110px minmax(0, 1fr); align-items: center; gap: 8px; color: var(--muted); font-size: 10px; }
+.discovered-key-choice select { min-width: 0; border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; background: white; color: var(--ink); font: inherit; }
 .action-icon { font-size: 19px; line-height: 12px; }
 .section-label { margin: 28px 7px 9px; font-size: 8px; }
 .connection-list { display: grid; gap: 4px; }

@@ -7,6 +7,19 @@ import type { ConnectionProfile, Protocol, RemoteEntry, SftpBackend, FtpsMode, T
 
 const client: TransferClient = createTransferClient();
 
+function loadPaths(key: string): string[] {
+  try {
+    const value: unknown = JSON.parse(window.localStorage.getItem(key) ?? "[]");
+    return Array.isArray(value) && value.every((path) => typeof path === "string") ? value : [];
+  } catch {
+    return [];
+  }
+}
+
+function storePaths(key: string, paths: string[]) {
+  try { window.localStorage.setItem(key, JSON.stringify(paths)); } catch { /* discovery paths remain available until this session ends */ }
+}
+
 function formatBytes(bytes?: number): string {
   if (bytes === undefined) return "—";
   if (bytes < 1024) return `${bytes} B`;
@@ -42,8 +55,10 @@ export default function App() {
   const [localPath, setLocalPath] = useState("");
   const [uploadFile, setUploadFile] = useState<File | null>(null);
   const [discoveredHosts, setDiscoveredHosts] = useState<Awaited<ReturnType<TransferClient["discoverHosts"]>>>([]);
-  const [extraConfigPaths, setExtraConfigPaths] = useState<string[]>([]);
-  const [extraKeyPaths, setExtraKeyPaths] = useState<string[]>([]);
+  const [discoveredKeys, setDiscoveredKeys] = useState<string[]>([]);
+  const [hostKeySelections, setHostKeySelections] = useState<Record<string, string>>({});
+  const [extraConfigPaths, setExtraConfigPaths] = useState<string[]>(() => loadPaths("quantaflow-extra-ssh-configs"));
+  const [extraKeyPaths, setExtraKeyPaths] = useState<string[]>(() => loadPaths("quantaflow-extra-ssh-keys"));
   const [configPathDraft, setConfigPathDraft] = useState("");
   const [keyPathDraft, setKeyPathDraft] = useState("");
   const [remotePath, setRemotePath] = useState("");
@@ -64,6 +79,8 @@ export default function App() {
   }
 
   useEffect(() => { void refresh(); }, []);
+  useEffect(() => { storePaths("quantaflow-extra-ssh-configs", extraConfigPaths); }, [extraConfigPaths]);
+  useEffect(() => { storePaths("quantaflow-extra-ssh-keys", extraKeyPaths); }, [extraKeyPaths]);
   useEffect(() => {
     if (!selectedProfile) { setEntries([]); return; }
     let active = true; setDirectoryBusy(true); setError("");
@@ -153,7 +170,13 @@ export default function App() {
 
   async function discoverHosts() {
     setActionBusy(true); setError("");
-    try { const hosts = await client.discoverHosts({ extraConfigPaths, extraKeyPaths }); setDiscoveredHosts(hosts); setNotice(t("notice.discovered", { count: hosts.length })); }
+    try {
+      const options = { extraConfigPaths, extraKeyPaths };
+      const [hosts, keys] = await Promise.all([client.discoverHosts(options), client.discoverPrivateKeys(options)]);
+      setDiscoveredHosts(hosts);
+      setDiscoveredKeys(keys);
+      setNotice(t("notice.discovered", { count: hosts.length }));
+    }
     catch (reason) { setError(reason instanceof Error && reason.message === "DISCOVERY_EXTRA_PATHS_UNSUPPORTED" ? t("notice.discoveryExtraPathsUnsupported") : reason instanceof Error ? reason.message : t("notice.discoveryFailed")); }
     finally { setActionBusy(false); }
   }
@@ -166,10 +189,11 @@ export default function App() {
   }
 
   async function saveDiscoveredHost(host: typeof discoveredHosts[number]) {
+    const keyPath = Object.hasOwn(hostKeySelections, host.alias) ? hostKeySelections[host.alias] : host.identityFiles[0];
     const profile: ConnectionProfile = {
       id: crypto.randomUUID(), name: host.alias, host: host.hostname, port: host.port,
       username: host.username, protocol: "sftp", sftpBackend: "embedded", ftpsMode: "auto",
-      authentication: host.identityFiles[0] ? { kind: "private_key", key_path: host.identityFiles[0], passphrase_credential_id: null } : null,
+      authentication: keyPath ? { kind: "private_key", key_path: keyPath, passphrase_credential_id: null } : null,
       initialRemoteDirectory: "/", discovered: true,
     };
     setActionBusy(true); setError("");
@@ -199,7 +223,14 @@ export default function App() {
           <ul className="discovery-path-list">{extraConfigPaths.map((path) => <li key={path}><span>{path}</span><button type="button" aria-label={t("connections.removeSshConfigPath", { path })} onClick={() => setExtraConfigPaths((items) => items.filter((item) => item !== path))}>×</button></li>)}</ul>
           <div className="discovery-path-entry"><label htmlFor="ssh-key-path">{t("connections.sshKeyPath")}</label><div><input id="ssh-key-path" value={keyPathDraft} onChange={(event) => setKeyPathDraft(event.target.value)} placeholder="~/.ssh/id_ed25519" /><button type="button" aria-label={t("connections.addSshKeyPath")} onClick={() => addDiscoveryPath("key")}>+</button></div></div>
           <ul className="discovery-path-list">{extraKeyPaths.map((path) => <li key={path}><span>{path}</span><button type="button" aria-label={t("connections.removeSshKeyPath", { path })} onClick={() => setExtraKeyPaths((items) => items.filter((item) => item !== path))}>×</button></li>)}</ul>
-          {discoveredHosts.length > 0 && <div className="discovered-hosts"><p className="section-label">{t("connections.discoveredHosts", { count: discoveredHosts.length })}</p>{discoveredHosts.map((host) => <article key={`${host.alias}:${host.hostname}`}><strong>{host.alias}</strong><span>{host.username ? `${host.username}@` : ""}{host.hostname}{host.port ? `:${host.port}` : ""}</span><button className="text-button" type="button" disabled={actionBusy} onClick={() => void saveDiscoveredHost(host)}>{t("connections.saveDiscovered", { name: host.alias })}</button></article>)}</div>}
+          {discoveredKeys.length > 0 && <p className="discovered-key-summary" role="status">{t("connections.discoveredKeys", { count: discoveredKeys.length })}</p>}
+          {discoveredHosts.length > 0 && <div className="discovered-hosts"><p className="section-label">{t("connections.discoveredHosts", { count: discoveredHosts.length })}</p>{discoveredHosts.map((host) => {
+            const keyOptions = [...new Set([...host.identityFiles, ...discoveredKeys])];
+            const selectedKey = hostKeySelections[host.alias] ?? host.identityFiles[0] ?? "";
+            return <article key={`${host.alias}:${host.hostname}`}><strong>{host.alias}</strong><span>{host.username ? `${host.username}@` : ""}{host.hostname}{host.port ? `:${host.port}` : ""}</span>
+              <label className="discovered-key-choice"><span>{t("connections.sshIdentity")}</span><select aria-label={t("connections.sshIdentityFor", { name: host.alias })} value={selectedKey} onChange={(event) => setHostKeySelections((selections) => ({ ...selections, [host.alias]: event.target.value }))}><option value="">{t("connections.useDefaultSshIdentity")}</option>{keyOptions.map((path) => <option key={path} value={path}>{path}</option>)}</select></label>
+              <button className="text-button" type="button" disabled={actionBusy} onClick={() => void saveDiscoveredHost(host)}>{t("connections.saveDiscovered", { name: host.alias })}</button></article>;
+          })}</div>}
         </section>
         <p className="section-label">{t("connections.section")}</p>
         <nav className="connection-list" aria-label={t("connections.savedAria")}>
