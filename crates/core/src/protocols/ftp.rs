@@ -13,13 +13,17 @@ use suppaftp::{
     list::{File, FileType, ListParser},
     tokio::{AsyncRustlsConnector, AsyncRustlsFtpStream},
 };
-use tokio::{fs::File as TokioFile, io::AsyncWriteExt, sync::Mutex};
+use tokio::{
+    fs::File as TokioFile,
+    io::{AsyncReadExt, AsyncWriteExt},
+    sync::Mutex,
+};
 
 use crate::model::{
     Authentication, ConnectionProfile, FtpsMode, Protocol, RemoteEntry, RemoteEntryKind, RemotePath,
 };
 
-use super::{ProtocolBackend, ProtocolError, ProtocolResult, ProtocolSession};
+use super::{ProtocolBackend, ProtocolError, ProtocolResult, ProtocolSession, TransferContext};
 
 /// Resolves opaque profile credential IDs without requiring the protocol
 /// backend to know how credentials are stored by the application.
@@ -296,6 +300,91 @@ impl ProtocolSession for FtpSession {
             .await
             .map_err(|error| ProtocolError::LocalIo(error.to_string()))?;
         Ok(())
+    }
+
+    async fn upload_with_context(
+        &self,
+        local_path: &Path,
+        remote_path: &RemotePath,
+        context: &TransferContext,
+    ) -> ProtocolResult<()> {
+        let mut file = TokioFile::open(local_path)
+            .await
+            .map_err(|e| ProtocolError::LocalIo(e.to_string()))?;
+        let mut stream = self.stream.lock().await;
+        let mut data = stream
+            .put_with_stream(remote_path.as_str())
+            .await
+            .map_err(map_ftp_error)?;
+        let mut buf = vec![0; 64 * 1024];
+        let mut total = 0;
+        let result = loop {
+            context.check_cancelled()?;
+            let n = file
+                .read(&mut buf)
+                .await
+                .map_err(|e| ProtocolError::LocalIo(e.to_string()))?;
+            if n == 0 {
+                break Ok(());
+            }
+            data.write_all(&buf[..n])
+                .await
+                .map_err(|e| ProtocolError::RemoteFailure(e.to_string()))?;
+            total += n as u64;
+            context.report(total);
+        };
+        let finalized = stream
+            .finalize_put_stream(data)
+            .await
+            .map_err(map_ftp_error);
+        result?;
+        finalized
+    }
+
+    async fn download_with_context(
+        &self,
+        remote_path: &RemotePath,
+        local_path: &Path,
+        context: &TransferContext,
+    ) -> ProtocolResult<()> {
+        let mut file = TokioFile::create(local_path)
+            .await
+            .map_err(|e| ProtocolError::LocalIo(e.to_string()))?;
+        let mut stream = self.stream.lock().await;
+        let mut data = stream
+            .retr_as_stream(remote_path.as_str())
+            .await
+            .map_err(map_ftp_error)?;
+        let mut buf = vec![0; 64 * 1024];
+        let mut total = 0;
+        let result: ProtocolResult<()> = async {
+            loop {
+                context.check_cancelled()?;
+                let n = data
+                    .read(&mut buf)
+                    .await
+                    .map_err(|e| ProtocolError::RemoteFailure(e.to_string()))?;
+                if n == 0 {
+                    break;
+                }
+                file.write_all(&buf[..n])
+                    .await
+                    .map_err(|e| ProtocolError::LocalIo(e.to_string()))?;
+                total += n as u64;
+                context.report(total);
+            }
+            file.flush()
+                .await
+                .map_err(|e| ProtocolError::LocalIo(e.to_string()))?;
+            Ok(())
+        }
+        .await;
+        let finalized = stream
+            .finalize_retr_stream(data)
+            .await
+            .map_err(map_ftp_error);
+        result?;
+        finalized
     }
 }
 

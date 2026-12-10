@@ -2,8 +2,8 @@ use async_trait::async_trait;
 use thiserror::Error;
 
 use crate::model::{
-    ConnectionProfile, DiscoveredHost, JobId, ProfileId, QueueLimits, RemoteEntry, RemotePath,
-    TransferDirection, TransferJob,
+    ConnectionProfile, DiscoveredHost, DiscoverySources, JobId, ProfileId, QueueLimits,
+    RemoteEntry, RemotePath, TransferDirection, TransferJob,
 };
 
 pub type CoreResult<T> = Result<T, CoreError>;
@@ -18,6 +18,8 @@ pub enum CoreError {
     InvalidProfile(String),
     #[error("invalid queue limits: {0}")]
     InvalidQueueLimits(String),
+    #[error("discovery failed: {0}")]
+    Discovery(String),
     #[error("operation is not implemented by this core instance")]
     NotImplemented,
     #[error("internal core error: {0}")]
@@ -37,7 +39,18 @@ pub trait CoreApi: Send + Sync {
         profile_id: ProfileId,
         path: RemotePath,
     ) -> CoreResult<Vec<RemoteEntry>>;
+    async fn create_directory(&self, profile_id: ProfileId, path: RemotePath) -> CoreResult<()>;
+    async fn rename(
+        &self,
+        profile_id: ProfileId,
+        from: RemotePath,
+        to: RemotePath,
+    ) -> CoreResult<()>;
+    async fn delete(&self, profile_id: ProfileId, path: RemotePath) -> CoreResult<()>;
     async fn discover_hosts(&self) -> CoreResult<Vec<DiscoveredHost>>;
+    async fn discovery_sources(&self) -> CoreResult<DiscoverySources>;
+    async fn set_discovery_sources(&self, sources: DiscoverySources) -> CoreResult<()>;
+    async fn discover_private_keys(&self) -> CoreResult<Vec<std::path::PathBuf>>;
     async fn enqueue_transfer(
         &self,
         profile_id: ProfileId,

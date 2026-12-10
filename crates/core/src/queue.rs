@@ -62,10 +62,7 @@ impl TransferQueue {
 
     pub fn cancel(&mut self, job_id: JobId) -> Option<TransferJob> {
         let job = self.jobs.get_mut(&job_id)?;
-        if matches!(
-            job.state,
-            TransferJobState::Queued | TransferJobState::Running
-        ) {
+        if job.state == TransferJobState::Queued {
             job.state = TransferJobState::Cancelled;
         }
         self.schedule();
@@ -89,6 +86,25 @@ impl TransferQueue {
         }
         self.schedule();
         self.get(job_id)
+    }
+
+    pub fn cancel_running(&mut self, job_id: JobId) -> Option<TransferJob> {
+        let job = self.jobs.get_mut(&job_id)?;
+        if job.state == TransferJobState::Running {
+            job.state = TransferJobState::Cancelled;
+            self.schedule();
+        }
+        self.get(job_id)
+    }
+
+    pub fn progress(&mut self, job_id: JobId, bytes: u64, total: Option<u64>, rate: Option<u64>) {
+        if let Some(job) = self.jobs.get_mut(&job_id) {
+            if job.state == TransferJobState::Running {
+                job.progress.bytes_transferred = bytes;
+                job.progress.total_bytes = total;
+                job.progress.bytes_per_second = rate;
+            }
+        }
     }
 
     fn schedule(&mut self) {

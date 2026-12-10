@@ -19,14 +19,18 @@ use russh::{
     keys::{self, PrivateKeyWithHashAlg, PublicKeyOrCertificate, agent::client::AgentClient},
 };
 use russh_sftp::{client::SftpSession, protocol::FileType};
-use tokio::{io::AsyncWriteExt, process::Command, sync::Mutex};
+use tokio::{
+    io::{AsyncReadExt, AsyncWriteExt},
+    process::Command,
+    sync::Mutex,
+};
 
 use crate::{
     discovery::OpenSshDiscovery,
     model::{
         Authentication, ConnectionProfile, RemoteEntry, RemoteEntryKind, RemotePath, SftpBackend,
     },
-    protocols::{ProtocolBackend, ProtocolError, ProtocolResult, ProtocolSession},
+    protocols::{ProtocolBackend, ProtocolError, ProtocolResult, ProtocolSession, TransferContext},
 };
 
 /// Secret lookup is deliberately injected: credential IDs in profiles are not
@@ -394,6 +398,78 @@ impl ProtocolSession for EmbeddedSession {
             .await
             .map_err(|e| ProtocolError::LocalIo(e.to_string()))
     }
+    async fn upload_with_context(
+        &self,
+        local_path: &Path,
+        remote_path: &RemotePath,
+        context: &TransferContext,
+    ) -> ProtocolResult<()> {
+        let mut input = tokio::fs::File::open(local_path)
+            .await
+            .map_err(|e| ProtocolError::LocalIo(e.to_string()))?;
+        let mut output = self
+            .sftp
+            .lock()
+            .await
+            .create(remote_path.as_str())
+            .await
+            .map_err(remote)?;
+        let mut buf = vec![0; 64 * 1024];
+        let mut total = 0;
+        loop {
+            context.check_cancelled()?;
+            let n = input
+                .read(&mut buf)
+                .await
+                .map_err(|e| ProtocolError::LocalIo(e.to_string()))?;
+            if n == 0 {
+                break;
+            }
+            output.write_all(&buf[..n]).await.map_err(remote)?;
+            total += n as u64;
+            context.report(total);
+        }
+        output.shutdown().await.map_err(remote)
+    }
+    async fn download_with_context(
+        &self,
+        remote_path: &RemotePath,
+        local_path: &Path,
+        context: &TransferContext,
+    ) -> ProtocolResult<()> {
+        let mut input = self
+            .sftp
+            .lock()
+            .await
+            .open(remote_path.as_str())
+            .await
+            .map_err(remote)?;
+        let mut output = tokio::fs::File::create(local_path)
+            .await
+            .map_err(|e| ProtocolError::LocalIo(e.to_string()))?;
+        let mut buf = vec![0; 64 * 1024];
+        let mut total = 0;
+        loop {
+            context.check_cancelled()?;
+            let n = input
+                .read(&mut buf)
+                .await
+                .map_err(|e| ProtocolError::RemoteFailure(e.to_string()))?;
+            if n == 0 {
+                break;
+            }
+            output
+                .write_all(&buf[..n])
+                .await
+                .map_err(|e| ProtocolError::LocalIo(e.to_string()))?;
+            total += n as u64;
+            context.report(total);
+        }
+        output
+            .flush()
+            .await
+            .map_err(|e| ProtocolError::LocalIo(e.to_string()))
+    }
 }
 fn remote(error: impl std::fmt::Display) -> ProtocolError {
     ProtocolError::RemoteFailure(error.to_string())
@@ -441,6 +517,7 @@ impl OpenSshSession {
             .arg("-q")
             .arg("-b")
             .arg("-")
+            .kill_on_drop(true)
             .arg("-oBatchMode=yes")
             .arg("-oStrictHostKeyChecking=yes");
         if let Some(path) = &self.known_hosts_file {

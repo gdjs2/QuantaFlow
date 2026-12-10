@@ -1,7 +1,14 @@
 //! Protocol-neutral backend contract. Concrete FTP/FTPS/SFTP implementations
 //! plug in here without exposing protocol library types to the application API.
 
-use std::{collections::HashMap, path::Path, sync::Arc};
+use std::{
+    collections::HashMap,
+    path::Path,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, AtomicU64, Ordering},
+    },
+};
 
 use async_trait::async_trait;
 use thiserror::Error;
@@ -32,6 +39,8 @@ pub enum ProtocolError {
     LocalIo(String),
     #[error("operation is unsupported by this server/backend")]
     UnsupportedOperation,
+    #[error("transfer cancelled")]
+    Cancelled,
 }
 
 /// Selects a backend from the effective protocol and the SFTP implementation
@@ -69,6 +78,66 @@ pub trait ProtocolSession: Send + Sync {
     async fn delete(&self, path: &RemotePath) -> ProtocolResult<()>;
     async fn upload(&self, local_path: &Path, remote_path: &RemotePath) -> ProtocolResult<()>;
     async fn download(&self, remote_path: &RemotePath, local_path: &Path) -> ProtocolResult<()>;
+    async fn upload_with_context(
+        &self,
+        local_path: &Path,
+        remote_path: &RemotePath,
+        context: &TransferContext,
+    ) -> ProtocolResult<()> {
+        context.check_cancelled()?;
+        self.upload(local_path, remote_path).await?;
+        context.report(context.total_bytes.unwrap_or(0));
+        Ok(())
+    }
+    async fn download_with_context(
+        &self,
+        remote_path: &RemotePath,
+        local_path: &Path,
+        context: &TransferContext,
+    ) -> ProtocolResult<()> {
+        context.check_cancelled()?;
+        self.download(remote_path, local_path).await?;
+        context.report(context.total_bytes.unwrap_or(0));
+        Ok(())
+    }
+}
+
+#[derive(Clone)]
+pub struct TransferContext {
+    cancelled: Arc<AtomicBool>,
+    transferred: Arc<AtomicU64>,
+    total_bytes: Option<u64>,
+}
+impl TransferContext {
+    pub(crate) fn new(total_bytes: Option<u64>) -> Self {
+        Self {
+            cancelled: Arc::new(AtomicBool::new(false)),
+            transferred: Arc::new(AtomicU64::new(0)),
+            total_bytes,
+        }
+    }
+    pub fn cancel(&self) {
+        self.cancelled.store(true, Ordering::Release);
+    }
+    pub fn is_cancelled(&self) -> bool {
+        self.cancelled.load(Ordering::Acquire)
+    }
+    pub fn check_cancelled(&self) -> ProtocolResult<()> {
+        if self.is_cancelled() {
+            Err(ProtocolError::Cancelled)
+        } else {
+            Ok(())
+        }
+    }
+    pub fn report(&self, bytes: u64) {
+        self.transferred.store(bytes, Ordering::Release);
+    }
+    pub fn bytes_transferred(&self) -> u64 {
+        self.transferred.load(Ordering::Acquire)
+    }
+    pub fn total_bytes(&self) -> Option<u64> {
+        self.total_bytes
+    }
 }
 
 #[derive(Default)]

@@ -5,7 +5,9 @@
 //! directly; browser clients should call a separate service that also embeds
 //! this library rather than invoking the CLI executable.
 
+pub mod engine;
 mod mock;
+pub mod profile_store;
 mod queue;
 
 pub mod api;
@@ -14,5 +16,7 @@ pub mod model;
 pub mod protocols;
 
 pub use api::{CoreApi, CoreError, CoreResult};
+pub use engine::{CoreConfig, CoreEngine};
 pub use mock::InMemoryCore;
+pub use profile_store::{JsonProfileStore, MemoryProfileStore, ProfileStore};
 pub use queue::TransferQueue;

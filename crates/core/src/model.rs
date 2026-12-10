@@ -209,6 +209,12 @@ pub struct DiscoveredHost {
     pub source_file: PathBuf,
 }
 
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DiscoverySources {
+    pub additional_config_files: Vec<PathBuf>,
+    pub additional_key_files: Vec<PathBuf>,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum TransferDirection {

@@ -6,16 +6,32 @@ use crate::{
     TransferQueue,
     api::{CoreApi, CoreError, CoreResult},
     model::{
-        ConflictPolicy, ConnectionProfile, DiscoveredHost, JobId, ProfileId, QueueLimits,
-        RemoteEntry, RemotePath, TransferDirection, TransferJob, TransferRequest,
+        ConflictPolicy, ConnectionProfile, DiscoveredHost, DiscoverySources, JobId, ProfileId,
+        QueueLimits, RemoteEntry, RemotePath, TransferDirection, TransferJob, TransferRequest,
     },
 };
+
+fn ensure_profile(
+    profiles: &Mutex<HashMap<ProfileId, ConnectionProfile>>,
+    profile_id: ProfileId,
+) -> CoreResult<()> {
+    if profiles
+        .lock()
+        .map_err(|e| CoreError::Internal(e.to_string()))?
+        .contains_key(&profile_id)
+    {
+        Ok(())
+    } else {
+        Err(CoreError::ProfileNotFound(profile_id))
+    }
+}
 
 /// A deterministic in-memory core implementation for UI development and tests.
 /// It does not connect to servers or perform file I/O.
 pub struct InMemoryCore {
     profiles: Mutex<HashMap<ProfileId, ConnectionProfile>>,
     queue: Mutex<TransferQueue>,
+    discovery_sources: Mutex<DiscoverySources>,
 }
 
 impl Default for InMemoryCore {
@@ -29,6 +45,7 @@ impl InMemoryCore {
         Self {
             profiles: Mutex::new(HashMap::new()),
             queue: Mutex::new(TransferQueue::new(limits).expect("default limits are valid")),
+            discovery_sources: Mutex::new(DiscoverySources::default()),
         }
     }
 }
@@ -87,6 +104,38 @@ impl CoreApi for InMemoryCore {
 
     async fn discover_hosts(&self) -> CoreResult<Vec<DiscoveredHost>> {
         Ok(Vec::new())
+    }
+
+    async fn discovery_sources(&self) -> CoreResult<DiscoverySources> {
+        self.discovery_sources
+            .lock()
+            .map(|s| s.clone())
+            .map_err(|e| CoreError::Internal(e.to_string()))
+    }
+    async fn set_discovery_sources(&self, sources: DiscoverySources) -> CoreResult<()> {
+        *self
+            .discovery_sources
+            .lock()
+            .map_err(|e| CoreError::Internal(e.to_string()))? = sources;
+        Ok(())
+    }
+    async fn discover_private_keys(&self) -> CoreResult<Vec<PathBuf>> {
+        Ok(self.discovery_sources().await?.additional_key_files)
+    }
+
+    async fn create_directory(&self, profile_id: ProfileId, _path: RemotePath) -> CoreResult<()> {
+        ensure_profile(&self.profiles, profile_id)
+    }
+    async fn rename(
+        &self,
+        profile_id: ProfileId,
+        _from: RemotePath,
+        _to: RemotePath,
+    ) -> CoreResult<()> {
+        ensure_profile(&self.profiles, profile_id)
+    }
+    async fn delete(&self, profile_id: ProfileId, _path: RemotePath) -> CoreResult<()> {
+        ensure_profile(&self.profiles, profile_id)
     }
 
     async fn enqueue_transfer(
