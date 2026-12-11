@@ -119,7 +119,15 @@
     "requiredHost": "请输入主机名。",
     "invalidPort": "请输入 1 到 65535 之间的端口。",
     "requiredKeyPath": "请选择私钥文件。",
-    "discoverKeys": "发现 SSH 密钥"
+    "discoverKeys": "发现 SSH 密钥",
+    "passphrasePromptTitle": "解锁私钥",
+    "passphrasePrompt": "{{name}} 使用的私钥已加密。请输入密钥口令以继续连接。",
+    "passphraseVaultNote": "密钥口令会保存在系统凭据库中，不会写入连接配置文件。",
+    "passphraseNeeded": "此加密私钥需要口令才能连接。",
+    "passphraseSaved": "密钥口令已安全保存，正在连接…",
+    "unlockAndConnect": "解锁并连接",
+    "unlocking": "正在解锁…",
+    "passphraseSaveFailed": "无法将密钥口令保存到系统凭据库。"
   },
   "protocol": {
     "sftp": "SFTP",

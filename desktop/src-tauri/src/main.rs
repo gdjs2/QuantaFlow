@@ -84,6 +84,9 @@ fn safe_error(error: CoreError) -> String {
         CoreError::InvalidProfile(_) => "Invalid connection profile".to_owned(),
         CoreError::InvalidQueueLimits(_) => "Invalid queue limits".to_owned(),
         CoreError::InvalidLocalDirectory => "Invalid or inaccessible local directory".to_owned(),
+        CoreError::PrivateKeyPassphraseRequired => {
+            "SFTP_PRIVATE_KEY_PASSPHRASE_REQUIRED".to_owned()
+        }
         CoreError::Discovery(_) => "SSH discovery failed".to_owned(),
         CoreError::NotImplemented => "Operation is not available".to_owned(),
         CoreError::Internal(_) => "Core operation failed".to_owned(),
@@ -267,6 +270,14 @@ mod tests {
         let message = safe_error(CoreError::Internal("password=hunter2".to_owned()));
         assert_eq!(message, "Core operation failed");
         assert!(!message.contains("hunter2"));
+    }
+
+    #[test]
+    fn private_key_passphrase_requirement_is_reported_as_a_stable_ui_code() {
+        assert_eq!(
+            safe_error(CoreError::PrivateKeyPassphraseRequired),
+            "SFTP_PRIVATE_KEY_PASSPHRASE_REQUIRED"
+        );
     }
 
     #[test]

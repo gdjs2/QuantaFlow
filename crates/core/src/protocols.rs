@@ -27,6 +27,8 @@ pub type ProtocolResult<T> = Result<T, ProtocolError>;
 pub enum ProtocolError {
     #[error("connection failed: {0}")]
     ConnectionFailed(String),
+    #[error("private key passphrase required")]
+    PrivateKeyPassphraseRequired,
     #[error("authentication failed")]
     AuthenticationFailed,
     #[error("SFTP host key was rejected")]

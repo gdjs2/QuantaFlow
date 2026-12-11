@@ -535,6 +535,7 @@ html[data-platform="linux"] .welcome-panel, html[data-platform="linux"] .connect
 .dialog label { color: var(--ink); }
 .dialog input, .dialog select, .path-picker input { border-color: var(--line-strong); background: var(--surface); color: var(--ink); }
 .dialog small { color: var(--muted); }
+.dialog-help-note { margin: -4px 0 12px; color: var(--muted); font-size: 10px; line-height: 1.45; }
 .dialog-close { color: var(--muted); }
 .form-error { color: var(--danger); }
 .toast { z-index: 15; border-color: var(--line); background: var(--surface); color: var(--ink); box-shadow: var(--shadow-window); }

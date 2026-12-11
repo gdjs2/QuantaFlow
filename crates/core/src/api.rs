@@ -20,6 +20,8 @@ pub enum CoreError {
     InvalidQueueLimits(String),
     #[error("invalid or inaccessible local directory")]
     InvalidLocalDirectory,
+    #[error("private key passphrase required")]
+    PrivateKeyPassphraseRequired,
     #[error("discovery failed: {0}")]
     Discovery(String),
     #[error("operation is not implemented by this core instance")]

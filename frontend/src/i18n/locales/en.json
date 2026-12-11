@@ -119,7 +119,15 @@
     "requiredHost": "Enter a host name.",
     "invalidPort": "Enter a port from 1 to 65535.",
     "requiredKeyPath": "Choose a private-key file.",
-    "discoverKeys": "Discover SSH keys"
+    "discoverKeys": "Discover SSH keys",
+    "passphrasePromptTitle": "Unlock private key",
+    "passphrasePrompt": "The private key for {{name}} is encrypted. Enter its passphrase to continue connecting.",
+    "passphraseVaultNote": "The passphrase will be stored in your system credential vault, not in the connection profile.",
+    "passphraseNeeded": "This encrypted key needs a passphrase to connect.",
+    "passphraseSaved": "Key passphrase saved securely. Connecting…",
+    "unlockAndConnect": "Unlock and connect",
+    "unlocking": "Unlocking…",
+    "passphraseSaveFailed": "Could not save the key passphrase in the system credential vault."
   },
   "protocol": {
     "sftp": "SFTP",

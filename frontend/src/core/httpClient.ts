@@ -58,7 +58,13 @@ export class HttpTransferClient implements TransferClient {
       headers: { "content-type": "application/json" },
       body: JSON.stringify(payload ?? {}),
     });
-    if (!response.ok) throw new Error(`Service request failed (${response.status})`);
+    if (!response.ok) {
+      const body = await response.json().catch(() => null) as { error?: unknown } | null;
+      if (body?.error === "private key passphrase required") {
+        throw new Error("SFTP_PRIVATE_KEY_PASSPHRASE_REQUIRED");
+      }
+      throw new Error(`Service request failed (${response.status})`);
+    }
     return (await response.json()) as T;
   }
 

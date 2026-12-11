@@ -203,8 +203,7 @@ impl ProtocolBackend for EmbeddedSftpBackend {
                     },
                     None => None,
                 };
-                let key = keys::load_secret_key(key_path, passphrase.as_deref())
-                    .map_err(|_| ProtocolError::AuthenticationFailed)?;
+                let key = load_private_key(key_path, passphrase.as_deref())?;
                 let hash = ssh
                     .best_supported_rsa_hash()
                     .await
@@ -267,6 +266,15 @@ impl ProtocolBackend for EmbeddedSftpBackend {
             sftp: Mutex::new(sftp),
         }))
     }
+}
+
+fn load_private_key(key_path: &Path, passphrase: Option<&str>) -> ProtocolResult<keys::PrivateKey> {
+    keys::load_secret_key(key_path, passphrase).map_err(|error| match error {
+        keys::Error::KeyIsEncrypted | keys::Error::SshKey(keys::ssh_key::Error::Crypto) => {
+            ProtocolError::PrivateKeyPassphraseRequired
+        }
+        _ => ProtocolError::AuthenticationFailed,
+    })
 }
 
 async fn authenticate_agent(
@@ -666,6 +674,38 @@ mod tests {
     #[test]
     fn batch_quoting_escapes_sftp_metacharacters() {
         assert_eq!(quote_sftp("a b\"c\\d"), "\"a b\\\"c\\\\d\"");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn encrypted_private_key_requests_and_accepts_a_passphrase() {
+        let temp = tempfile::tempdir().unwrap();
+        let key_path = temp.path().join("encrypted_key");
+        let generated = std::process::Command::new("ssh-keygen")
+            .args([
+                "-q",
+                "-t",
+                "ed25519",
+                "-N",
+                "correct horse battery staple",
+                "-f",
+            ])
+            .arg(&key_path)
+            .status();
+        let Ok(status) = generated else { return };
+        if !status.success() {
+            return;
+        }
+
+        assert!(matches!(
+            load_private_key(&key_path, None),
+            Err(ProtocolError::PrivateKeyPassphraseRequired)
+        ));
+        assert!(matches!(
+            load_private_key(&key_path, Some("incorrect")),
+            Err(ProtocolError::PrivateKeyPassphraseRequired)
+        ));
+        assert!(load_private_key(&key_path, Some("correct horse battery staple")).is_ok());
     }
 }
 

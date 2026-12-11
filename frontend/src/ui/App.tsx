@@ -37,6 +37,12 @@ function loadConcurrency(): number {
   } catch { return 2; }
 }
 
+function requiresPrivateKeyPassphrase(reason: unknown): boolean {
+  if (!(reason instanceof Error)) return false;
+  const message = reason.message.toLowerCase();
+  return message === "sftp_private_key_passphrase_required" || message === "private key passphrase required";
+}
+
 function loadPaths(key: string): string[] {
   try {
     const value: unknown = JSON.parse(window.localStorage.getItem(key) ?? "[]");
@@ -97,6 +103,9 @@ export default function App() {
   const [profileForm, setProfileForm] = useState<ConnectionProfile | null>(null);
   const [credentialSecret, setCredentialSecret] = useState("");
   const [passphraseSecret, setPassphraseSecret] = useState("");
+  const [passphrasePromptProfile, setPassphrasePromptProfile] = useState<ConnectionProfile | null>(null);
+  const [passphrasePromptInput, setPassphrasePromptInput] = useState("");
+  const [passphrasePromptError, setPassphrasePromptError] = useState("");
   const [deleteTarget, setDeleteTarget] = useState<ConnectionProfile | null>(null);
   const [transferDirection, setTransferDirection] = useState<TransferDirection | null>(null);
   const [conflictTarget, setConflictTarget] = useState<RemoteEntry | null>(null);
@@ -164,8 +173,15 @@ export default function App() {
   useEffect(() => { storePaths("quantaflow-extra-ssh-keys", extraKeyPaths); }, [extraKeyPaths]);
   useEffect(() => {
     if (!selectedProfile) { setEntries([]); return; }
-    let active = true; setDirectoryBusy(true); setError("");
-    void client.listDirectory(selectedProfile.id, directory).then((items) => { if (active) setEntries(items); }).catch((reason: unknown) => { if (active) setError(reason instanceof Error ? reason.message : t("notice.listFailed")); }).finally(() => { if (active) setDirectoryBusy(false); });
+    let active = true; setEntries([]); setDirectoryBusy(true); setError("");
+    void client.listDirectory(selectedProfile.id, directory).then((items) => { if (active) setEntries(items); }).catch((reason: unknown) => {
+      if (!active) return;
+      if (requiresPrivateKeyPassphrase(reason) && selectedProfile.protocol === "sftp" && selectedProfile.sftpBackend === "embedded" && selectedProfile.authentication?.kind === "private_key") {
+        setPassphrasePromptProfile(selectedProfile); setPassphrasePromptInput(""); setPassphrasePromptError("");
+      } else {
+        setError(reason instanceof Error ? reason.message : t("notice.listFailed"));
+      }
+    }).finally(() => { if (active) setDirectoryBusy(false); });
     return () => { active = false; };
   }, [selectedId, directory, directoryRevision]);
   useEffect(() => {
@@ -316,6 +332,28 @@ export default function App() {
       setCredentialSecret(""); setPassphraseSecret(""); await refresh(); connectProfile(savedProfile); setProfileForm(null); setNotice(t("connections.saved"));
     } catch (reason) { setError(reason instanceof Error ? reason.message : t("notice.saveProfileFailed")); }
     finally { setActionBusy(false); }
+  }
+
+  async function saveConnectionPassphrase(event: FormEvent) {
+    event.preventDefault();
+    const profile = passphrasePromptProfile;
+    if (!profile || profile.authentication?.kind !== "private_key" || !passphrasePromptInput) return;
+    setActionBusy(true); setPassphrasePromptError("");
+    const credentialId = profile.authentication.passphrase_credential_id ?? crypto.randomUUID();
+    const updated: ConnectionProfile = {
+      ...profile,
+      authentication: { ...profile.authentication, passphrase_credential_id: credentialId },
+    };
+    try {
+      await client.setCredential(credentialId, passphrasePromptInput);
+      await client.saveProfile(updated);
+      setProfiles((current) => current.map((item) => item.id === updated.id ? updated : item));
+      setPassphrasePromptProfile(null); setPassphrasePromptInput(""); setPassphrasePromptError("");
+      connectProfile(updated);
+      setNotice(t("connections.passphraseSaved"));
+    } catch (reason) {
+      setPassphrasePromptError(reason instanceof Error ? reason.message : t("connections.passphraseSaveFailed"));
+    } finally { setActionBusy(false); }
   }
 
   async function deleteProfile() {
@@ -556,6 +594,14 @@ export default function App() {
       onCancel={() => { setCredentialSecret(""); setPassphraseSecret(""); setProfileForm(null); setError(""); }}
       onDiscoverKeyPaths={() => discoverHosts()}
       onRequestKeyPath={async () => { if (!isTauri()) return null; try { const selected = await openFileDialog({ multiple: false, directory: false }); return typeof selected === "string" ? selected : null; } catch (reason) { setError(reason instanceof Error ? reason.message : t("notice.filePickerFailed")); return null; } }} />}
+    {passphrasePromptProfile && <div className="modal-backdrop" role="presentation"><form className="dialog compact-dialog" role="dialog" aria-modal="true" aria-labelledby="key-passphrase-title" onSubmit={(event) => void saveConnectionPassphrase(event)} onKeyDown={(event) => { if (event.key === "Escape" && !actionBusy) { setPassphrasePromptProfile(null); setPassphrasePromptInput(""); setError(t("connections.passphraseNeeded")); } }}>
+      <div className="dialog-heading"><h2 id="key-passphrase-title">{t("connections.passphrasePromptTitle")}</h2><button type="button" className="dialog-close" aria-label={t("app.dismiss")} disabled={actionBusy} onClick={() => { setPassphrasePromptProfile(null); setPassphrasePromptInput(""); setError(t("connections.passphraseNeeded")); }}>×</button></div>
+      <p className="muted">{t("connections.passphrasePrompt", { name: passphrasePromptProfile.name })}</p>
+      <label>{t("connections.passphrase")}<input type="password" autoFocus autoComplete="off" required value={passphrasePromptInput} onChange={(event) => setPassphrasePromptInput(event.target.value)} /></label>
+      <p className="dialog-help-note">{t("connections.passphraseVaultNote")}</p>
+      {passphrasePromptError && <p className="form-error" role="alert">{passphrasePromptError}</p>}
+      <div className="dialog-actions"><button className="secondary-button" type="button" disabled={actionBusy} onClick={() => { setPassphrasePromptProfile(null); setPassphrasePromptInput(""); setError(t("connections.passphraseNeeded")); }}>{t("app.cancel")}</button><button className="primary-button" type="submit" disabled={actionBusy}>{actionBusy ? t("connections.unlocking") : t("connections.unlockAndConnect")}</button></div>
+    </form></div>}
     {deleteTarget && <div className="modal-backdrop" role="presentation"><section className="dialog compact-dialog" role="alertdialog" aria-labelledby="delete-dialog-title" aria-describedby="delete-dialog-description"><h2 id="delete-dialog-title">{t("connections.deleteTitle")}</h2><p id="delete-dialog-description">{t("connections.deleteConfirm", { name: deleteTarget.name })}</p>{error && <p className="form-error" role="alert">{error}</p>}<div className="dialog-actions"><button className="secondary-button" type="button" onClick={() => setDeleteTarget(null)}>{t("app.cancel")}</button><button className="danger-button" type="button" disabled={actionBusy} onClick={() => void deleteProfile()}>{t("app.delete")}</button></div></section></div>}
     {transferDirection && <div className="modal-backdrop" role="presentation"><form className="dialog" aria-labelledby="transfer-dialog-title" onSubmit={(event) => void queueTransfer(event)}><div className="dialog-heading"><h2 id="transfer-dialog-title">{t(transferDirection === "upload" ? "files.uploadTitle" : "files.downloadTitle")}</h2><button type="button" className="dialog-close" aria-label={t("app.dismiss")} onClick={() => setTransferDirection(null)}>×</button></div><p className="muted">{t(isTauri() ? "files.desktopPathHelp" : "files.browserPathHelp")}</p>
       {transferDirection === "upload" && (isTauri() ? <div className="path-picker"><label htmlFor="local-upload-path">{t("files.localPath")}</label><div><input id="local-upload-path" required readOnly autoFocus value={localPath} placeholder={t("files.noFileSelected")} /><button className="secondary-button" type="button" aria-label={t("files.chooseUploadFile")} onClick={() => void chooseLocalPath()}>{t("files.chooseFile")}</button></div></div> : <label>{t("files.localFile")}<input type="file" required={!uploadFile} autoFocus aria-label={t("files.localFile")} onChange={(event) => { const file = event.currentTarget.files?.[0] ?? null; setUploadFile(file); if (file) setRemotePath((path) => !path || path === directory ? joinRemote(directory, file.name) : path); }} /></label>)}

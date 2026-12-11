@@ -679,7 +679,9 @@ fn internal(message: String) -> Response {
 fn core_error(error: CoreError) -> Response {
     let status = match error {
         CoreError::ProfileNotFound(_) | CoreError::JobNotFound(_) => StatusCode::NOT_FOUND,
-        CoreError::InvalidProfile(_) | CoreError::InvalidQueueLimits(_) => StatusCode::BAD_REQUEST,
+        CoreError::InvalidProfile(_)
+        | CoreError::InvalidQueueLimits(_)
+        | CoreError::PrivateKeyPassphraseRequired => StatusCode::BAD_REQUEST,
         _ => StatusCode::INTERNAL_SERVER_ERROR,
     };
     (status, Json(json!({"error":error.to_string()}))).into_response()

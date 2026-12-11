@@ -256,7 +256,10 @@ impl CoreEngine {
 }
 
 fn map_protocol(error: ProtocolError) -> CoreError {
-    CoreError::Internal(error.to_string())
+    match error {
+        ProtocolError::PrivateKeyPassphraseRequired => CoreError::PrivateKeyPassphraseRequired,
+        other => CoreError::Internal(other.to_string()),
+    }
 }
 
 fn map_credential_error(error: CredentialStoreError) -> CoreError {
