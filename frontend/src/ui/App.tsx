@@ -38,9 +38,16 @@ function loadConcurrency(): number {
 }
 
 function requiresPrivateKeyPassphrase(reason: unknown): boolean {
-  if (!(reason instanceof Error)) return false;
-  const message = reason.message.toLowerCase();
-  return message === "sftp_private_key_passphrase_required" || message === "private key passphrase required";
+  const message = typeof reason === "string"
+    ? reason
+    : reason instanceof Error
+      ? reason.message
+      : reason && typeof reason === "object" && "message" in reason && typeof reason.message === "string"
+        ? reason.message
+        : "";
+  const normalized = message.trim().replace(/^error:\s*/i, "").toLowerCase();
+  return normalized.includes("sftp_private_key_passphrase_required")
+    || normalized === "private key passphrase required";
 }
 
 function loadPaths(key: string): string[] {

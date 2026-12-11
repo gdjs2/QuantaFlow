@@ -516,57 +516,149 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
 .transfers-page .queue-full-tabs { margin: -6px 0 12px; }
 .transfers-page .transfer-row { min-height: 70px; padding: 10px 14px; }
 
-/* Keep native window controls, but tune each shared layout to its host UI. */
-html[data-platform="macos"] { --accent: #0a84ff; --accent-hover: #0875e1; --accent-soft: #e8f1ff; }
-html[data-platform="windows"] { --accent: #0078d4; --accent-hover: #0067c0; --accent-soft: #e6f2fb; }
-html[data-platform="linux"] { --accent: #3584e4; --accent-hover: #1c71d8; --accent-soft: #e9f2fd; }
+/* Platform skins share the same React structure but deliberately use distinct
+   spacing, hierarchy, selection, and surface treatments. */
+html[data-platform="macos"] {
+  --accent: #0a84ff;
+  --accent-hover: #0875e1;
+  --accent-soft: #e8f1ff;
+  --heading-font: -apple-system, BlinkMacSystemFont, "SF Pro Display", sans-serif;
+}
+html[data-platform="windows"] {
+  --accent: #0067c0;
+  --accent-hover: #005ba8;
+  --accent-soft: #cfe8ff;
+  --heading-font: "Segoe UI Variable Display", "Segoe UI", sans-serif;
+}
+html[data-platform="linux"] {
+  --accent: #3584e4;
+  --accent-hover: #1c71d8;
+  --accent-soft: #d7e8ff;
+  --heading-font: "Cantarell", "Ubuntu", sans-serif;
+}
 
-html[data-platform="macos"] .app-titlebar { min-height: 48px; padding-left: 74px; font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif; }
-html[data-platform="macos"] .app-titlebar .brand-mark { border-radius: 7px; }
-html[data-platform="macos"] .app-sidebar { background: var(--surface-subtle); background: color-mix(in srgb, var(--surface-window), var(--surface) 48%); }
-html[data-platform="macos"] .pane-column-heading { background: var(--surface-subtle); background: color-mix(in srgb, var(--surface-window), var(--surface) 55%); }
+/* macOS / Finder: airy sidebar groups, a glass-like titlebar, soft segmented
+   controls and blue Finder selection. Traffic lights remain native to Tauri. */
+html[data-platform="macos"] body { font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Noto Sans CJK SC", sans-serif; }
+html[data-platform="macos"] .app-titlebar {
+  flex-basis: 54px;
+  min-height: 54px;
+  padding: 0 20px 0 78px;
+  border-bottom-color: color-mix(in srgb, var(--line), transparent 22%);
+  background: color-mix(in srgb, var(--surface), transparent 8%);
+  -webkit-backdrop-filter: saturate(180%) blur(18px);
+  backdrop-filter: saturate(180%) blur(18px);
+  grid-template-columns: minmax(180px, 1fr) minmax(160px, 1fr) minmax(180px, 1fr);
+}
+html[data-platform="macos"] .window-title { color: var(--ink); font-size: 13px; font-weight: 600; }
+html[data-platform="macos"] .app-titlebar .brand-mark { width: 24px; height: 24px; border-radius: 7px; }
+html[data-platform="macos"] .app-sidebar {
+  flex-basis: 224px;
+  width: 224px;
+  padding: 18px 12px 12px;
+  background: color-mix(in srgb, var(--surface-window), var(--surface) 48%);
+  border-right-color: color-mix(in srgb, var(--line), transparent 18%);
+}
+html[data-platform="macos"] .sidebar-section-heading { margin: 23px 8px 8px; letter-spacing: .025em; text-transform: none; font-size: 11px; }
+html[data-platform="macos"] .navigation-item { min-height: 32px; border-radius: 7px; }
+html[data-platform="macos"] .navigation-item.active { background: var(--accent-soft); color: var(--ink); font-weight: 550; }
+html[data-platform="macos"] .navigation-item.active::before { display: none; }
+html[data-platform="macos"] .sidebar-connection-list .connection-item-wrap.selected { background: color-mix(in srgb, var(--accent), transparent 86%); }
+html[data-platform="macos"] .file-toolbar { min-height: 66px; padding: 10px 20px; }
+html[data-platform="macos"] .pane-grid { margin: 0 10px; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+html[data-platform="macos"] .pane-column-heading { min-height: 56px; padding: 9px 15px; background: color-mix(in srgb, var(--surface-window), var(--surface) 54%); }
 html[data-platform="macos"] .pane-column + .pane-column { border-left-color: var(--line); }
-html[data-platform="macos"] .navigation-item { border-radius: 7px; }
-html[data-platform="macos"] .primary-button, html[data-platform="macos"] .secondary-button { border-radius: 8px; }
+html[data-platform="macos"] .file-pane-table th { height: 32px; background: color-mix(in srgb, var(--surface-window), var(--surface) 64%); }
+html[data-platform="macos"] .file-pane-table td { height: 36px; }
+html[data-platform="macos"] .file-pane-table tbody tr.is-selected,
+html[data-platform="macos"] .file-pane-table tbody tr.is-selected:hover { background: var(--accent); }
+html[data-platform="macos"] .file-pane-table tbody tr.is-selected td,
+html[data-platform="macos"] .file-pane-table tbody tr.is-selected .file-pane-entry-name { color: #fff; }
+html[data-platform="macos"] .file-pane-table tbody tr.is-selected .file-pane-icon { background: #ffffff30; color: #fff; }
+html[data-platform="macos"] .primary-button, html[data-platform="macos"] .secondary-button { min-height: 34px; border-radius: 8px; }
 html[data-platform="macos"] .file-pane-view-toggle { border-radius: 7px; }
 html[data-platform="macos"] .file-pane-view-toggle button { border-radius: 5px; }
-html[data-platform="macos"] { --heading-font: -apple-system, BlinkMacSystemFont, "SF Pro Display", sans-serif; }
-html[data-platform="macos"] .app-titlebar { -webkit-backdrop-filter: saturate(180%) blur(18px); backdrop-filter: saturate(180%) blur(18px); background: color-mix(in srgb, var(--surface), transparent 8%); }
-html[data-platform="macos"] .app-sidebar { border-right-color: color-mix(in srgb, var(--line), transparent 18%); }
-html[data-platform="macos"] .connection-item-wrap.selected, html[data-platform="macos"] .navigation-item.active { background: var(--accent-soft); }
-html[data-platform="macos"] .file-pane, html[data-platform="macos"] .connection-card, html[data-platform="macos"] .welcome-panel { border-radius: 11px; }
+html[data-platform="macos"] .queue-drawer { margin: 0 10px 8px; border: 1px solid var(--line); border-radius: 9px; overflow: hidden; }
 html[data-platform="macos"] .dialog, html[data-platform="macos"] .connection-dialog { border-radius: 14px; }
-html[data-platform="macos"] .file-pane-table tbody tr.is-selected { background: color-mix(in srgb, var(--accent-soft), transparent 15%); }
 
-html[data-platform="windows"] .app-titlebar { min-height: 44px; font-family: "Segoe UI Variable", "Segoe UI", sans-serif; }
-html[data-platform="windows"] { --heading-font: "Segoe UI Variable Display", "Segoe UI", sans-serif; }
-html[data-platform="windows"] .app-sidebar { background: var(--surface-subtle); }
-html[data-platform="windows"] .navigation-item, html[data-platform="windows"] .connection-item-wrap, html[data-platform="windows"] .connection-item { border-radius: 3px; }
-html[data-platform="windows"] .pane-column-heading, html[data-platform="windows"] .file-pane-toolbar { min-height: 42px; }
-html[data-platform="windows"] .file-toolbar { background: var(--surface-subtle); }
-html[data-platform="windows"] .file-pane-table tbody tr.is-selected { outline: 1px solid var(--accent); outline-color: color-mix(in srgb, var(--accent), transparent 45%); outline-offset: -1px; }
-html[data-platform="windows"] .pane-table td { height: 32px; }
-html[data-platform="windows"] .primary-button, html[data-platform="windows"] .secondary-button { border-radius: 4px; }
-html[data-platform="windows"] .pane-path-row input, html[data-platform="windows"] .toolbar-search { border-radius: 4px; }
-html[data-platform="windows"] .app-titlebar { border-bottom-color: var(--line-strong); }
-html[data-platform="windows"] .file-pane, html[data-platform="windows"] .connection-card, html[data-platform="windows"] .welcome-panel, html[data-platform="windows"] .dialog { border-radius: 4px; }
-html[data-platform="windows"] .file-pane-table tbody tr.is-selected { background: color-mix(in srgb, var(--accent-soft), var(--surface) 24%); }
-html[data-platform="windows"] .navigation-item.active { border-left: 3px solid var(--accent); border-radius: 2px; background: color-mix(in srgb, var(--accent-soft), transparent 35%); }
-html[data-platform="windows"] .navigation-item { padding-top: 8px; padding-bottom: 8px; }
-html[data-platform="windows"] .connection-item-wrap.selected { outline: 1px solid color-mix(in srgb, var(--accent), transparent 50%); outline-offset: -1px; }
+/* Windows / File Explorer: compact command-bar rhythm, squared controls,
+   crisp column headers and the high-contrast Explorer selection treatment. */
+html[data-platform="windows"] body { font-family: "Segoe UI Variable", "Segoe UI", Arial, "Noto Sans CJK SC", sans-serif; }
+html[data-platform="windows"] .app-titlebar {
+  flex-basis: 44px;
+  min-height: 44px;
+  padding: 0 14px;
+  border-bottom-color: var(--line-strong);
+  background: var(--surface-subtle);
+  grid-template-columns: minmax(220px, 1fr) minmax(180px, 1.2fr) minmax(220px, 1fr);
+}
+html[data-platform="windows"] .app-titlebar .brand-mark { width: 24px; height: 24px; border-radius: 4px; }
+html[data-platform="windows"] .window-title {
+  justify-self: start;
+  align-self: end;
+  min-width: 150px;
+  padding: 8px 14px 7px;
+  border: 1px solid var(--line);
+  border-bottom-color: var(--surface);
+  border-radius: 6px 6px 0 0;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 12px;
+  text-align: left;
+}
+html[data-platform="windows"] .app-sidebar { flex-basis: 226px; width: 226px; padding: 10px 8px; background: var(--surface-subtle); }
+html[data-platform="windows"] .navigation-item { min-height: 34px; padding: 0 9px; border-radius: 3px; }
+html[data-platform="windows"] .navigation-item.active { border-left: 3px solid var(--accent); border-radius: 2px; background: color-mix(in srgb, var(--accent-soft), var(--surface) 45%); color: var(--ink); }
+html[data-platform="windows"] .navigation-item.active::before { display: none; }
+html[data-platform="windows"] .sidebar-section-heading { margin: 18px 7px 6px; font-size: 9px; letter-spacing: .045em; }
+html[data-platform="windows"] .sidebar-connection-list .connection-item-wrap,
+html[data-platform="windows"] .sidebar-connection-list .connection-item { border-radius: 3px; }
+html[data-platform="windows"] .file-toolbar { min-height: 62px; padding: 8px 14px; background: var(--surface-subtle); }
+html[data-platform="windows"] .workspace-status { min-height: 34px; padding: 0 14px; border-top: 1px solid var(--line); background: var(--surface-subtle); }
+html[data-platform="windows"] .pane-column-heading { min-height: 42px; padding: 5px 10px; background: var(--surface-subtle); }
+html[data-platform="windows"] .pane-column-icon { width: 24px; height: 24px; border-radius: 3px; }
+html[data-platform="windows"] .pane-grid { border-top: 1px solid var(--line-strong); }
+html[data-platform="windows"] .file-pane-table th { height: 31px; background: var(--surface-subtle); }
+html[data-platform="windows"] .file-pane-table td { height: 31px; }
+html[data-platform="windows"] .file-pane-table tbody tr.is-selected,
+html[data-platform="windows"] .file-pane-table tbody tr.is-selected:hover { background: color-mix(in srgb, var(--accent-soft), var(--surface) 25%); outline: 1px solid color-mix(in srgb, var(--accent), transparent 32%); outline-offset: -1px; }
+html[data-platform="windows"] .primary-button, html[data-platform="windows"] .secondary-button,
+html[data-platform="windows"] .icon-button, html[data-platform="windows"] .file-pane-button { border-radius: 4px; }
+html[data-platform="windows"] .file-pane-search input, html[data-platform="windows"] .toolbar-search,
+html[data-platform="windows"] .dialog input, html[data-platform="windows"] .dialog select { border-radius: 4px; }
+html[data-platform="windows"] .file-pane, html[data-platform="windows"] .connection-card,
+html[data-platform="windows"] .welcome-panel, html[data-platform="windows"] .dialog { border-radius: 4px; }
+html[data-platform="windows"] .queue-drawer { border-top: 2px solid var(--line-strong); background: var(--surface-subtle); }
+html[data-platform="windows"] .queue-drawer-header { min-height: 38px; }
 
-html[data-platform="linux"] .app-titlebar { min-height: 48px; font-family: "Cantarell", "Ubuntu", sans-serif; }
-html[data-platform="linux"] { --heading-font: "Cantarell", "Ubuntu", sans-serif; }
+/* Linux / GNOME Files (Adwaita): neutral headerbar, generous pill selection,
+   card-like split panes, Cantarell and GTK-like rounded controls. */
+html[data-platform="linux"] body { font-family: "Cantarell", Ubuntu, "Noto Sans CJK SC", sans-serif; }
+html[data-platform="linux"] .app-titlebar { flex-basis: 50px; min-height: 50px; padding: 0 16px; background: var(--surface-subtle); }
 html[data-platform="linux"] .app-titlebar .brand { font-weight: 700; }
-html[data-platform="linux"] .app-sidebar { border-right-color: var(--line-strong); }
-html[data-platform="linux"] .welcome-panel, html[data-platform="linux"] .connection-card, html[data-platform="linux"] .file-pane { border-radius: 8px; }
-html[data-platform="linux"] .pane-column-heading { background: var(--surface-subtle); }
-html[data-platform="linux"] .primary-button, html[data-platform="linux"] .secondary-button { border-radius: 6px; }
-html[data-platform="linux"] .app-titlebar { background: var(--surface-subtle); }
-html[data-platform="linux"] .connection-item-wrap.selected, html[data-platform="linux"] .navigation-item.active { background: color-mix(in srgb, var(--accent-soft), transparent 12%); }
-html[data-platform="linux"] .file-pane, html[data-platform="linux"] .connection-card, html[data-platform="linux"] .welcome-panel { border-radius: 8px; box-shadow: 0 1px 3px color-mix(in srgb, var(--ink), transparent 92%); }
-html[data-platform="linux"] .dialog, html[data-platform="linux"] .connection-dialog { border-radius: 10px; }
-html[data-platform="linux"] .file-pane-table tbody tr:hover { background: color-mix(in srgb, var(--surface-hover), transparent 8%); }
+html[data-platform="linux"] .app-titlebar .brand-mark { width: 26px; height: 26px; border-radius: 8px; }
+html[data-platform="linux"] .window-title { color: var(--ink); font-weight: 650; }
+html[data-platform="linux"] .app-sidebar { flex-basis: 232px; width: 232px; padding: 16px 12px 12px; background: color-mix(in srgb, var(--surface-window), var(--surface) 55%); border-right-color: var(--line-strong); }
+html[data-platform="linux"] .sidebar-section-heading { margin: 22px 8px 8px; font-size: 9px; letter-spacing: .04em; }
+html[data-platform="linux"] .navigation-item { min-height: 38px; border-radius: 9px; }
+html[data-platform="linux"] .navigation-item.active { background: var(--accent-soft); color: var(--ink); font-weight: 650; }
+html[data-platform="linux"] .navigation-item.active::before { display: none; }
+html[data-platform="linux"] .file-toolbar { min-height: 74px; padding: 13px 18px; }
+html[data-platform="linux"] .pane-grid { gap: 10px; padding: 10px; background: var(--surface-window); }
+html[data-platform="linux"] .pane-column { border: 1px solid var(--line); border-radius: 9px; box-shadow: 0 1px 3px color-mix(in srgb, var(--ink), transparent 90%); }
+html[data-platform="linux"] .pane-column + .pane-column { border-left: 1px solid var(--line); }
+html[data-platform="linux"] .pane-column-heading { min-height: 55px; padding: 8px 13px; background: var(--surface-subtle); }
+html[data-platform="linux"] .pane-column-icon { border-radius: 8px; }
+html[data-platform="linux"] .file-pane-toolbar { min-height: 44px; padding: 6px 10px; background: var(--surface-subtle); }
+html[data-platform="linux"] .file-pane-table th { height: 36px; background: var(--surface-subtle); }
+html[data-platform="linux"] .file-pane-table td { height: 42px; }
+html[data-platform="linux"] .file-pane-table tbody tr.is-selected { background: var(--accent-soft); }
+html[data-platform="linux"] .primary-button, html[data-platform="linux"] .secondary-button,
+html[data-platform="linux"] .icon-button, html[data-platform="linux"] .file-pane-button { border-radius: 8px; }
+html[data-platform="linux"] .file-pane, html[data-platform="linux"] .connection-card,
+html[data-platform="linux"] .welcome-panel, html[data-platform="linux"] .dialog { border-radius: 9px; }
+html[data-platform="linux"] .queue-drawer { margin: 0 10px 10px; border: 1px solid var(--line); border-radius: 9px; background: var(--surface); }
+html[data-platform="linux"] .queue-drawer-header { min-height: 42px; }
 
 /* Browser preview: present the same app as a web workspace rather than a fake
    native title bar; desktop builds remain edge-to-edge in their native window. */
