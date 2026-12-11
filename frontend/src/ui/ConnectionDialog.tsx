@@ -9,6 +9,7 @@ export function createDefaultConnectionProfile(id = crypto.randomUUID()): Connec
 export interface ConnectionDialogSecrets {
   password: string;
   passphrase: string;
+  storePassphrase: boolean;
 }
 
 export interface ConnectionDialogSubmission {
@@ -20,7 +21,7 @@ export interface ConnectionDialogSubmission {
 export type ConnectionDialogLabel =
   | "title" | "close" | "name" | "host" | "port" | "username" | "protocol" | "sftp" | "ftp" | "ftps"
   | "authentication" | "password" | "privateKey" | "sshAgent" | "anonymous" | "passwordValue" | "privateKeyPath"
-  | "browseKey" | "passphrase" | "advanced" | "remoteDirectory" | "sftpBackend" | "embedded" | "openssh"
+  | "browseKey" | "passphrase" | "advanced" | "remoteDirectory" | "sftpBackend" | "embedded" | "openssh" | "rememberPassphrase" | "rememberPassphraseHelp"
   | "ftpsMode" | "auto" | "explicit" | "implicit" | "noDowngrade" | "opensshHelp"
   | "requiredName" | "requiredHost" | "invalidPort" | "requiredKeyPath" | "discoverKeys" | "cancel" | "save" | "saving";
 
@@ -34,7 +35,8 @@ export interface ConnectionDialogProps {
   error?: string;
   labels: Record<ConnectionDialogLabel, string>;
   onChange: (profile: ConnectionProfile) => void;
-  onSecretChange: (field: keyof ConnectionDialogSecrets, value: string) => void;
+  onSecretChange: (field: "password" | "passphrase", value: string) => void;
+  onStorePassphraseChange: (store: boolean) => void;
   onSubmit: (submission: ConnectionDialogSubmission) => void;
   onCancel: () => void;
   onDiscoverKeyPaths?: () => void | Promise<void>;
@@ -43,7 +45,7 @@ export interface ConnectionDialogProps {
 
 type ValidationField = "name" | "host" | "port" | "keyPath";
 
-export function ConnectionDialog({ open, value, secrets, busy = false, keyPaths = [], defaultSftpBackend = "embedded", error, labels, onChange, onSecretChange, onSubmit, onCancel, onDiscoverKeyPaths, onRequestKeyPath }: ConnectionDialogProps) {
+export function ConnectionDialog({ open, value, secrets, busy = false, keyPaths = [], defaultSftpBackend = "embedded", error, labels, onChange, onSecretChange, onStorePassphraseChange, onSubmit, onCancel, onDiscoverKeyPaths, onRequestKeyPath }: ConnectionDialogProps) {
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [validation, setValidation] = useState<Partial<Record<ValidationField, string>>>({});
   if (!open) return null;
@@ -80,8 +82,9 @@ export function ConnectionDialog({ open, value, secrets, busy = false, keyPaths 
   };
   const changePassphrase = (passphrase: string) => {
     onSecretChange("passphrase", passphrase);
-    if (passphrase && value.authentication?.kind === "private_key" && !value.authentication.passphrase_credential_id) {
-      updateAuthentication({ ...value.authentication, passphrase_credential_id: crypto.randomUUID() });
+    if (value.authentication?.kind === "private_key") {
+      const credentialId = passphrase ? `${secrets.storePassphrase ? "" : "session:"}${crypto.randomUUID()}` : null;
+      updateAuthentication({ ...value.authentication, passphrase_credential_id: credentialId });
     }
   };
   const changeSftpBackend = (sftpBackend: SftpBackend) => {
@@ -130,7 +133,7 @@ export function ConnectionDialog({ open, value, secrets, busy = false, keyPaths 
               </span>{fieldError("keyPath")}
             </label>
             {keyPaths.length > 0 && <label className="connection-dialog__field"><span>{labels.privateKey}</span><select value="" onChange={(event) => { if (event.target.value && value.authentication?.kind === "private_key") updateAuthentication({ ...value.authentication, key_path: event.target.value }); }}><option value="" disabled>{labels.privateKeyPath}</option>{keyPaths.map((path) => <option key={path} value={path}>{path}</option>)}</select></label>}
-            {value.sftpBackend === "embedded" && <label className="connection-dialog__field"><span>{labels.passphrase}</span><input type="password" autoComplete="new-password" value={secrets.passphrase} onChange={(event) => changePassphrase(event.target.value)} /></label>}
+            {value.sftpBackend === "embedded" && <><label className="connection-dialog__field"><span>{labels.passphrase}</span><input type="password" autoComplete="new-password" value={secrets.passphrase} onChange={(event) => changePassphrase(event.target.value)} /></label><label className="connection-dialog__check"><input type="checkbox" checked={secrets.storePassphrase} onChange={(event) => { const store = event.target.checked; onStorePassphraseChange(store); if (secrets.passphrase && value.authentication?.kind === "private_key") updateAuthentication({ ...value.authentication, passphrase_credential_id: `${store ? "" : "session:"}${crypto.randomUUID()}` }); }} /><span><strong>{labels.rememberPassphrase}</strong><small>{labels.rememberPassphraseHelp}</small></span></label></>}
           </>}
         </> : <>
           <label className="connection-dialog__field"><span>{labels.authentication}</span><select value={value.authentication?.kind === "password" ? "password" : "anonymous"} onChange={(event) => chooseAuthentication(event.target.value)}><option value="anonymous">{labels.anonymous}</option><option value="password">{labels.password}</option></select></label>

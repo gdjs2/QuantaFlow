@@ -109,6 +109,7 @@ pub struct TransferContext {
     cancelled: Arc<AtomicBool>,
     transferred: Arc<AtomicU64>,
     total_bytes: Option<u64>,
+    offset: u64,
 }
 impl TransferContext {
     pub(crate) fn new(total_bytes: Option<u64>) -> Self {
@@ -116,6 +117,15 @@ impl TransferContext {
             cancelled: Arc::new(AtomicBool::new(false)),
             transferred: Arc::new(AtomicU64::new(0)),
             total_bytes,
+            offset: 0,
+        }
+    }
+    pub(crate) fn with_offset(&self, offset: u64) -> Self {
+        Self {
+            cancelled: self.cancelled.clone(),
+            transferred: self.transferred.clone(),
+            total_bytes: self.total_bytes,
+            offset,
         }
     }
     pub fn cancel(&self) {
@@ -132,7 +142,8 @@ impl TransferContext {
         }
     }
     pub fn report(&self, bytes: u64) {
-        self.transferred.store(bytes, Ordering::Release);
+        self.transferred
+            .store(self.offset.saturating_add(bytes), Ordering::Release);
     }
     pub fn bytes_transferred(&self) -> u64 {
         self.transferred.load(Ordering::Acquire)

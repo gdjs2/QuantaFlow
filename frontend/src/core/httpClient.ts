@@ -7,7 +7,7 @@ interface WireProfile extends Omit<ConnectionProfile, "sftpBackend" | "ftpsMode"
   initial_remote_directory: string | null;
 }
 interface WireEntry { name: string; path: string; kind: RemoteEntry["kind"]; size_bytes: number | null; modified_unix_seconds: number | null }
-interface WireJob { id: string; request: { profile_id: string; direction: TransferDirection; local_path: string; remote_path: string }; state: { state: TransferJob["status"]; detail?: string }; progress: { bytes_transferred: number; total_bytes: number | null } }
+interface WireJob { id: string; request: { profile_id: string; direction: TransferDirection; local_path: string; remote_path: string; recursive?: boolean }; state: { state: TransferJob["status"]; detail?: string }; progress: { bytes_transferred: number; total_bytes: number | null } }
 interface WireHost { alias: string; hostname: string; port: number | null; username: string | null; identity_files?: string[]; identityFiles?: string[]; source_file?: string; sourceFile?: string }
 
 const fromWireProfile = (profile: WireProfile): ConnectionProfile => ({ ...profile, sftpBackend: profile.sftp_backend, ftpsMode: profile.ftps_mode, initialRemoteDirectory: profile.initial_remote_directory });
@@ -23,6 +23,7 @@ const fromWireJob = (job: WireJob): TransferJob => ({
   status: job.state.state, bytesTransferred: job.progress.bytes_transferred,
   totalBytes: job.progress.total_bytes ?? undefined,
   error: job.state.state === "failed" ? job.state.detail : undefined,
+  recursive: job.request.recursive ?? false,
 });
 
 /** Browser-mode adapter. The HTTP service calls the same Rust core in-process. */
@@ -107,7 +108,8 @@ export class HttpTransferClient implements TransferClient {
     throw new Error("Local directory listing is available only in the desktop app.");
   }
 
-  async enqueueUpload(profileId: string, source: UploadSource, remotePath: string) {
+  async enqueueUpload(profileId: string, source: UploadSource, remotePath: string, recursive = false) {
+    if (recursive) throw new Error("Recursive local folder uploads are available only in the desktop app.");
     if (source.kind !== "browser-file") throw new Error("Browser uploads require a selected file.");
     // Browser service transfer contract: multipart POST /api/v1/transfers with
     // profileId, direction=upload, remotePath and the selected browser file.
@@ -123,7 +125,8 @@ export class HttpTransferClient implements TransferClient {
     return fromWireJob(await response.json() as WireJob);
   }
 
-  async enqueueDownload(profileId: string, remotePath: string) {
+  async enqueueDownload(profileId: string, remotePath: string, _localPath?: string, recursive = false) {
+    if (recursive) throw new Error("Directory downloads are available only in the desktop app.");
     // Browser downloads omit a local path; the completed job is fetched as a
     // Blob from GET /api/v1/transfers/{jobId}/download and saved by the browser.
     const response = await this.fetchAuthorized(`${this.baseUrl.replace(/\/$/, "")}/api/v1/transfers`, {

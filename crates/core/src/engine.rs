@@ -16,7 +16,8 @@ use tokio::sync::{Mutex as AsyncMutex, Notify, RwLock};
 use crate::{
     api::{CoreApi, CoreError, CoreResult},
     credentials::{
-        CredentialStore, CredentialStoreError, SystemCredentialStore, provider_adapters,
+        CredentialStore, CredentialStoreError, MemoryCredentialStore, SessionCredentialStore,
+        SystemCredentialStore, provider_adapters,
     },
     discovery::{HostDiscovery, OpenSshDiscovery},
     model::{
@@ -25,7 +26,7 @@ use crate::{
         TransferRequest,
     },
     profile_store::{JsonProfileStore, ProfileStore},
-    protocols::{BackendRegistry, ProtocolError, TransferContext},
+    protocols::{BackendRegistry, ProtocolError, ProtocolSession, TransferContext},
     queue::TransferQueue,
 };
 
@@ -41,13 +42,17 @@ impl CoreConfig {
     /// Shared constructor for desktop, service, and CLI runtimes. Callers may
     /// replace the store/discovery implementation or supply extra SSH inputs.
     pub fn new(backends: BackendRegistry) -> Result<Self, String> {
+        let credentials = Arc::new(SessionCredentialStore::new(
+            Arc::new(SystemCredentialStore),
+            Arc::new(MemoryCredentialStore::default()),
+        ));
         Ok(Self {
             backends,
             profile_store: Arc::new(JsonProfileStore::in_app_config_dir("quantaflow")?),
             discovery: Arc::new(OpenSshDiscovery),
             queue_limits: QueueLimits::default(),
             discovery_sources: DiscoverySources::default(),
-            credential_store: Arc::new(SystemCredentialStore),
+            credential_store: credentials,
         })
     }
     /// Construct the built-in FTP/FTPS and both SFTP backends with injected
@@ -58,7 +63,11 @@ impl CoreConfig {
     }
     /// Construct the built-in backends around an injected, testable vault.
     pub fn with_credential_backends(store: Arc<dyn CredentialStore>) -> Result<Self, String> {
-        let (ftp_credentials, sftp_credentials) = provider_adapters(store.clone());
+        let credentials = Arc::new(SessionCredentialStore::new(
+            store,
+            Arc::new(MemoryCredentialStore::default()),
+        ));
+        let (ftp_credentials, sftp_credentials) = provider_adapters(credentials.clone());
         let mut backends = BackendRegistry::default();
         let ftp = Arc::new(crate::protocols::ftp::FtpBackend::new(ftp_credentials));
         for protocol in [crate::model::Protocol::Ftp, crate::model::Protocol::Ftps] {
@@ -72,7 +81,7 @@ impl CoreConfig {
         }
         crate::protocols::register_sftp_backends(&mut backends, Some(sftp_credentials));
         let mut config = Self::new(backends)?;
-        config.credential_store = store;
+        config.credential_store = credentials;
         Ok(config)
     }
     pub fn with_profile_store(mut self, store: Arc<dyn ProfileStore>) -> Self {
@@ -80,7 +89,10 @@ impl CoreConfig {
         self
     }
     pub fn with_credential_store(mut self, store: Arc<dyn CredentialStore>) -> Self {
-        self.credential_store = store;
+        self.credential_store = Arc::new(SessionCredentialStore::new(
+            store,
+            Arc::new(MemoryCredentialStore::default()),
+        ));
         self
     }
     pub fn with_discovery(mut self, discovery: Arc<dyn HostDiscovery>) -> Self {
@@ -171,7 +183,9 @@ impl CoreEngine {
                 if workers.contexts.contains_key(&job.id) {
                     continue;
                 }
-                let total = if job.request.direction == TransferDirection::Upload {
+                let total = if job.request.direction == TransferDirection::Upload
+                    && !job.request.recursive
+                {
                     std::fs::metadata(&job.request.local_path)
                         .ok()
                         .map(|m| m.len())
@@ -204,10 +218,26 @@ impl CoreEngine {
                 .await
                 .map_err(map_protocol)?;
             match request.direction {
+                TransferDirection::Upload if request.recursive => upload_directory(
+                    session.as_ref(),
+                    &request.local_path,
+                    &request.remote_path,
+                    &context,
+                )
+                .await
+                .map_err(map_protocol),
                 TransferDirection::Upload => session
                     .upload_with_context(&request.local_path, &request.remote_path, &context)
                     .await
                     .map_err(map_protocol),
+                TransferDirection::Download if request.recursive => download_directory(
+                    session.as_ref(),
+                    &request.remote_path,
+                    &request.local_path,
+                    &context,
+                )
+                .await
+                .map_err(map_protocol),
                 TransferDirection::Download => session
                     .download_with_context(&request.remote_path, &request.local_path, &context)
                     .await
@@ -269,6 +299,148 @@ fn map_credential_error(error: CredentialStoreError) -> CoreError {
         }
         CredentialStoreError::NotFound => CoreError::Internal("credential is not available".into()),
     }
+}
+
+/// Recursively copy a remote directory's contents into an existing local
+/// destination folder. Remote names are treated only as single path components
+/// so a server cannot escape the user-selected local directory.
+async fn download_directory(
+    session: &dyn ProtocolSession,
+    remote_root: &RemotePath,
+    local_root: &std::path::Path,
+    context: &TransferContext,
+) -> Result<(), ProtocolError> {
+    let metadata = tokio::fs::metadata(local_root)
+        .await
+        .map_err(|error| ProtocolError::LocalIo(error.to_string()))?;
+    if !metadata.is_dir() {
+        return Err(ProtocolError::LocalIo(
+            "directory downloads require an existing local directory".into(),
+        ));
+    }
+
+    let mut pending = vec![(remote_root.clone(), local_root.to_path_buf())];
+    let mut transferred = context.bytes_transferred();
+    while let Some((remote_directory, local_directory)) = pending.pop() {
+        context.check_cancelled()?;
+        for entry in session.list(&remote_directory).await? {
+            context.check_cancelled()?;
+            if entry.name == "." || entry.name == ".." {
+                continue;
+            }
+            if entry.name.is_empty()
+                || entry.name.contains('/')
+                || entry.name.contains('\\')
+                || std::path::Path::new(&entry.name).is_absolute()
+            {
+                return Err(ProtocolError::RemoteFailure(
+                    "unsafe remote directory entry name".into(),
+                ));
+            }
+
+            let local_path = local_directory.join(&entry.name);
+            match entry.kind {
+                crate::model::RemoteEntryKind::Directory => {
+                    tokio::fs::create_dir_all(&local_path)
+                        .await
+                        .map_err(|error| ProtocolError::LocalIo(error.to_string()))?;
+                    pending.push((entry.path, local_path));
+                }
+                crate::model::RemoteEntryKind::File => {
+                    let file_context = context.with_offset(transferred);
+                    session
+                        .download_with_context(&entry.path, &local_path, &file_context)
+                        .await?;
+                    transferred = file_context.bytes_transferred();
+                }
+                crate::model::RemoteEntryKind::Symlink => {
+                    // Do not follow directory links and risk escaping the selected tree or looping.
+                    return Err(ProtocolError::UnsupportedOperation);
+                }
+                crate::model::RemoteEntryKind::Other => {}
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Upload a local directory tree without following symlinks. Every relative
+/// path component is validated before being joined to the remote destination.
+async fn upload_directory(
+    session: &dyn ProtocolSession,
+    local_root: &std::path::Path,
+    remote_root: &RemotePath,
+    context: &TransferContext,
+) -> Result<(), ProtocolError> {
+    let metadata = tokio::fs::symlink_metadata(local_root)
+        .await
+        .map_err(|error| ProtocolError::LocalIo(error.to_string()))?;
+    if !metadata.is_dir() {
+        return Err(ProtocolError::LocalIo(
+            "recursive uploads require a local directory".into(),
+        ));
+    }
+    session.create_directory(remote_root).await?;
+    let mut pending = vec![local_root.to_path_buf()];
+    let mut transferred = context.bytes_transferred();
+    while let Some(local_directory) = pending.pop() {
+        context.check_cancelled()?;
+        let mut entries = tokio::fs::read_dir(&local_directory)
+            .await
+            .map_err(|error| ProtocolError::LocalIo(error.to_string()))?;
+        while let Some(entry) = entries
+            .next_entry()
+            .await
+            .map_err(|error| ProtocolError::LocalIo(error.to_string()))?
+        {
+            context.check_cancelled()?;
+            let file_type = entry
+                .file_type()
+                .await
+                .map_err(|error| ProtocolError::LocalIo(error.to_string()))?;
+            if file_type.is_symlink() || (!file_type.is_dir() && !file_type.is_file()) {
+                continue;
+            }
+            let local_path = entry.path();
+            let relative = local_path
+                .strip_prefix(local_root)
+                .map_err(|error| ProtocolError::LocalIo(error.to_string()))?;
+            let mut remote_path = remote_root.as_str().trim_end_matches('/').to_owned();
+            for component in relative.components() {
+                let std::path::Component::Normal(component) = component else {
+                    return Err(ProtocolError::LocalIo(
+                        "unsafe local directory entry".into(),
+                    ));
+                };
+                let component = component.to_str().ok_or_else(|| {
+                    ProtocolError::LocalIo("local path is not valid UTF-8".into())
+                })?;
+                if component.is_empty() || component.contains('/') || component.contains('\\') {
+                    return Err(ProtocolError::LocalIo(
+                        "unsafe local directory entry".into(),
+                    ));
+                }
+                remote_path.push('/');
+                remote_path.push_str(component);
+            }
+            let remote_path = RemotePath::new(if remote_path.is_empty() {
+                "/"
+            } else {
+                &remote_path
+            });
+            if file_type.is_dir() {
+                session.create_directory(&remote_path).await?;
+                pending.push(local_path);
+            } else {
+                let file_context = context.with_offset(transferred);
+                session
+                    .upload_with_context(&local_path, &remote_path, &file_context)
+                    .await?;
+                transferred = file_context.bytes_transferred();
+            }
+        }
+    }
+    Ok(())
 }
 
 fn credential_ids(profile: &ConnectionProfile) -> Vec<String> {
@@ -536,11 +708,13 @@ impl CoreApi for CoreEngine {
         local_path: PathBuf,
         remote_path: RemotePath,
         direction: TransferDirection,
+        recursive: bool,
     ) -> CoreResult<TransferJob> {
         self.profile(profile_id).await?;
         let request = TransferRequest {
             profile_id,
             direction,
+            recursive,
             local_path,
             remote_path,
             conflict_policy: ConflictPolicy::Ask,
@@ -752,6 +926,7 @@ mod tests {
         renames: AtomicUsize,
         deletes: AtomicUsize,
         uploads_started: AtomicUsize,
+        downloads_started: AtomicUsize,
         active: AtomicUsize,
         open_backend: AtomicUsize,
     }
@@ -792,6 +967,30 @@ mod tests {
     #[async_trait]
     impl ProtocolSession for MockSession {
         async fn list(&self, path: &RemotePath) -> Result<Vec<RemoteEntry>, ProtocolError> {
+            let file = |name: &str, path: &str| RemoteEntry {
+                name: name.into(),
+                path: RemotePath::new(path),
+                kind: crate::model::RemoteEntryKind::File,
+                size_bytes: Some(1),
+                modified_unix_seconds: None,
+                permissions: None,
+            };
+            if path.as_str() == "/tree" {
+                return Ok(vec![
+                    RemoteEntry {
+                        name: "nested".into(),
+                        path: RemotePath::from("/tree/nested"),
+                        kind: crate::model::RemoteEntryKind::Directory,
+                        size_bytes: None,
+                        modified_unix_seconds: None,
+                        permissions: None,
+                    },
+                    file("root.txt", "/tree/root.txt"),
+                ]);
+            }
+            if path.as_str() == "/tree/nested" {
+                return Ok(vec![file("child.txt", "/tree/nested/child.txt")]);
+            }
             Ok(vec![RemoteEntry {
                 name: "listed".into(),
                 path: path.clone(),
@@ -816,8 +1015,15 @@ mod tests {
         async fn upload(&self, _: &std::path::Path, _: &RemotePath) -> Result<(), ProtocolError> {
             Ok(())
         }
-        async fn download(&self, _: &RemotePath, _: &std::path::Path) -> Result<(), ProtocolError> {
-            Ok(())
+        async fn download(
+            &self,
+            remote_path: &RemotePath,
+            local_path: &std::path::Path,
+        ) -> Result<(), ProtocolError> {
+            self.calls.downloads_started.fetch_add(1, Ordering::SeqCst);
+            tokio::fs::write(local_path, remote_path.as_str())
+                .await
+                .map_err(|error| ProtocolError::LocalIo(error.to_string()))
         }
         async fn upload_with_context(
             &self,
@@ -917,6 +1123,98 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn downloads_remote_directory_trees_into_an_existing_local_folder() {
+        let calls = Arc::new(Calls::default());
+        let engine = CoreEngine::new(config(calls.clone())).unwrap();
+        let profile = ConnectionProfile::new("tree host", Protocol::Ftp, "example.test");
+        let profile_id = profile.id;
+        engine.save_profile(profile).await.unwrap();
+        let destination = tempfile::tempdir().unwrap();
+
+        let job = engine
+            .enqueue_transfer(
+                profile_id,
+                destination.path().to_path_buf(),
+                RemotePath::from("/tree"),
+                TransferDirection::Download,
+                true,
+            )
+            .await
+            .unwrap();
+        assert!(job.request.recursive);
+
+        tokio::time::timeout(std::time::Duration::from_secs(2), async {
+            loop {
+                let jobs = engine.list_jobs().await.unwrap();
+                if jobs.iter().any(|current| {
+                    current.id == job.id && current.state == TransferJobState::Completed
+                }) {
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .unwrap();
+
+        assert_eq!(calls.downloads_started.load(Ordering::SeqCst), 2);
+        assert_eq!(
+            std::fs::read_to_string(destination.path().join("root.txt")).unwrap(),
+            "/tree/root.txt"
+        );
+        assert_eq!(
+            std::fs::read_to_string(destination.path().join("nested/child.txt")).unwrap(),
+            "/tree/nested/child.txt"
+        );
+    }
+
+    #[tokio::test]
+    async fn uploads_local_directory_trees_recursively() {
+        let calls = Arc::new(Calls::default());
+        let engine = CoreEngine::new(config(calls.clone())).unwrap();
+        let profile = ConnectionProfile::new("host", Protocol::Ftp, "example.test");
+        let profile_id = profile.id;
+        engine.save_profile(profile).await.unwrap();
+        let source = tempfile::tempdir().unwrap();
+        tokio::fs::create_dir(source.path().join("nested"))
+            .await
+            .unwrap();
+        tokio::fs::write(source.path().join("root.txt"), "root")
+            .await
+            .unwrap();
+        tokio::fs::write(source.path().join("nested/child.txt"), "child")
+            .await
+            .unwrap();
+
+        let job = engine
+            .enqueue_transfer(
+                profile_id,
+                source.path().to_path_buf(),
+                RemotePath::from("/upload-tree"),
+                TransferDirection::Upload,
+                true,
+            )
+            .await
+            .unwrap();
+        assert!(job.request.recursive);
+        tokio::time::timeout(std::time::Duration::from_secs(2), async {
+            loop {
+                if engine.list_jobs().await.unwrap().iter().any(|current| {
+                    current.id == job.id && current.state == TransferJobState::Completed
+                }) {
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .unwrap();
+
+        assert_eq!(calls.uploads_started.load(Ordering::SeqCst), 2);
+        assert_eq!(calls.dirs.load(Ordering::SeqCst), 2);
+    }
+
+    #[tokio::test]
     async fn manual_discovery_sources_are_configurable_and_used() {
         let calls = Arc::new(Calls::default());
         let discovery = Arc::new(RecordingDiscovery::default());
@@ -952,6 +1250,7 @@ mod tests {
                 "first".into(),
                 RemotePath::from("/first"),
                 TransferDirection::Upload,
+                false,
             )
             .await
             .unwrap();
@@ -962,6 +1261,7 @@ mod tests {
                 "second".into(),
                 RemotePath::from("/second"),
                 TransferDirection::Upload,
+                false,
             )
             .await
             .unwrap();

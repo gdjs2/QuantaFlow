@@ -373,6 +373,11 @@ async fn create_transfer(
         if request.direction != "download" {
             return bad_request("JSON transfer requests must be downloads".into());
         }
+        if request.recursive {
+            return bad_request(
+                "recursive directory downloads are only supported by desktop clients".into(),
+            );
+        }
         let profile_id = match request.profile_id.parse() {
             Ok(v) => v,
             Err(_) => return bad_request("invalid profileId".into()),
@@ -391,6 +396,7 @@ async fn create_transfer(
                 path.clone(),
                 RemotePath::new(request.remote_path),
                 TransferDirection::Download,
+                false,
             )
             .await
         {
@@ -432,6 +438,8 @@ struct DownloadRequest {
     direction: String,
     #[serde(rename = "remotePath", alias = "remote_path")]
     remote_path: String,
+    #[serde(default)]
+    recursive: bool,
 }
 
 async fn multipart_upload(state: AppState, multipart: &mut Multipart) -> Response {
@@ -531,6 +539,7 @@ async fn multipart_upload(state: AppState, multipart: &mut Multipart) -> Respons
             path.clone(),
             RemotePath::new(remote_path),
             TransferDirection::Upload,
+            false,
         )
         .await
     {

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import "./file-pane.css";
 
 /** Minimum shape required by the reusable file pane. Additional entry metadata is preserved. */
@@ -53,6 +53,13 @@ export interface FilePaneAction<T extends FilePaneEntry = FilePaneEntry> {
   disabled?: (entry: T) => boolean;
 }
 
+export interface FilePaneDragPayload {
+  source: "local" | "remote";
+  path: string;
+  name: string;
+  kind: FilePaneEntry["kind"];
+}
+
 export interface FilePaneProps<T extends FilePaneEntry> {
   entries: readonly T[];
   currentPath: string;
@@ -74,6 +81,9 @@ export interface FilePaneProps<T extends FilePaneEntry> {
   /** Initial display mode. Users can switch modes from the pane toolbar. */
   defaultView?: "list" | "grid";
   labels: FilePaneLabels;
+  dragSource?: "local" | "remote";
+  dragDirectories?: boolean;
+  onDropEntry?: (entry: FilePaneDragPayload) => void;
 }
 
 type SortState = { column: string; direction: "ascending" | "descending" };
@@ -138,12 +148,16 @@ export function FilePane<T extends FilePaneEntry>({
   className = "",
   defaultView = "list",
   labels,
+  dragSource,
+  dragDirectories = false,
+  onDropEntry,
 }: FilePaneProps<T>) {
   const [query, setQuery] = useState("");
   const [view, setView] = useState<"list" | "grid">(defaultView);
   const [sort, setSort] = useState<SortState>({ column: "name", direction: "ascending" });
   const [internalSelectedPath, setInternalSelectedPath] = useState<string | null>(null);
   const [menu, setMenu] = useState<{ entry: T; x: number; y: number } | null>(null);
+  const [dragOver, setDragOver] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
   const menuTriggerRef = useRef<HTMLElement | null>(null);
   const activeSelectedPath = selectedPath === undefined ? internalSelectedPath : selectedPath;
@@ -206,6 +220,34 @@ export function FilePane<T extends FilePaneEntry>({
     }
   }
 
+  function startDrag(event: DragEvent<HTMLElement>, entry: T) {
+    if (!dragSource) return;
+    const payload: FilePaneDragPayload = { source: dragSource, path: entry.path, name: entry.name, kind: entry.kind };
+    event.dataTransfer.setData("application/x-quantaflow-entry", JSON.stringify(payload));
+    event.dataTransfer.effectAllowed = "copy";
+  }
+
+  function acceptDrop(event: DragEvent<HTMLElement>) {
+    if (!onDropEntry || !Array.from(event.dataTransfer.types).includes("application/x-quantaflow-entry")) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "copy";
+    setDragOver(true);
+  }
+
+  function receiveDrop(event: DragEvent<HTMLElement>) {
+    if (!onDropEntry) return;
+    const value = event.dataTransfer.getData("application/x-quantaflow-entry");
+    setDragOver(false);
+    if (!value) return;
+    event.preventDefault();
+    try {
+      const payload = JSON.parse(value) as FilePaneDragPayload;
+      if ((payload.source === "local" || payload.source === "remote") && payload.source !== dragSource && typeof payload.path === "string" && typeof payload.name === "string") {
+        onDropEntry(payload);
+      }
+    } catch { /* Ignore malformed drag data from outside QuantaFlow. */ }
+  }
+
   function toggleSort(column: FilePaneColumn<T>) {
     if (!column.sortValue) return;
     setSort((current) => ({ column: column.id, direction: current.column === column.id && current.direction === "ascending" ? "descending" : "ascending" }));
@@ -218,7 +260,8 @@ export function FilePane<T extends FilePaneEntry>({
   }
 
   return (
-    <section className={`file-pane ${className}`.trim()} aria-label={labels.ariaLabel}>
+    <section className={`file-pane ${className} ${dragOver ? "is-drop-target" : ""}`.trim()} aria-label={labels.ariaLabel}
+      onDragOver={acceptDrop} onDragLeave={(event) => { const next = event.relatedTarget as Node | null; if (!next || !event.currentTarget.contains(next)) setDragOver(false); }} onDrop={receiveDrop}>
       <header className="file-pane-toolbar">
         <nav className="file-pane-breadcrumbs" aria-label={labels.currentDirectory}>
           {crumbs.map((crumb, index) => (
@@ -253,7 +296,7 @@ export function FilePane<T extends FilePaneEntry>({
             <thead><tr>{visibleColumns.map((column) => <th className={column.className} key={column.id} scope="col" aria-sort={sort.column === column.id ? sort.direction : undefined}>
               {column.sortValue ? <button type="button" className="file-pane-sort" onClick={() => toggleSort(column)}>{column.label}<span aria-hidden="true">{sort.column === column.id ? (sort.direction === "ascending" ? " ↑" : " ↓") : " ↕"}</span></button> : column.label}
             </th>)}{canShowRowMenu && <th className="file-pane-actions-heading"><span className="file-pane-visually-hidden">Actions</span></th>}</tr></thead>
-            <tbody>{sortedEntries.map((entry) => <tr key={entry.path} className={activeSelectedPath === entry.path ? "is-selected" : ""} onContextMenu={(event) => openMenu(event, entry)}>
+            <tbody>{sortedEntries.map((entry) => <tr key={entry.path} draggable={Boolean(dragSource && (entry.kind === "file" || (dragDirectories && entry.kind === "directory")))} onDragStart={(event) => startDrag(event, entry)} className={activeSelectedPath === entry.path ? "is-selected" : ""} onContextMenu={(event) => openMenu(event, entry)}>
               {visibleColumns.map((column, index) => <td className={column.className} key={column.id}>
                 {index === 0 ? <button type="button" className="file-pane-entry-name" onClick={() => select(entry)} onDoubleClick={() => entry.kind === "directory" && onNavigate(entry)} onKeyDown={(event) => keyActivate(event, entry)} aria-current={activeSelectedPath === entry.path ? "true" : undefined}>
                   <span className={`file-pane-icon ${entry.kind}`} aria-hidden="true">{entry.kind === "directory" ? "▰" : entry.kind === "symlink" ? "↗" : "▤"}</span><span>{column.render(entry)}</span>
@@ -265,7 +308,7 @@ export function FilePane<T extends FilePaneEntry>({
         </div>
       ) : (
         <div className="file-pane-grid" role="list" aria-label={labels.filesAndFolders}>
-          {sortedEntries.map((entry) => <button type="button" role="listitem" key={entry.path} className={`file-pane-card ${activeSelectedPath === entry.path ? "is-selected" : ""}`} onClick={() => select(entry)} onDoubleClick={() => entry.kind === "directory" && onNavigate(entry)} onKeyDown={(event) => keyActivate(event, entry)} onContextMenu={(event) => { menuTriggerRef.current = event.currentTarget; openMenu(event, entry); }}>
+          {sortedEntries.map((entry) => <button type="button" role="listitem" key={entry.path} draggable={Boolean(dragSource && (entry.kind === "file" || (dragDirectories && entry.kind === "directory")))} onDragStart={(event) => startDrag(event, entry)} className={`file-pane-card ${activeSelectedPath === entry.path ? "is-selected" : ""}`} onClick={() => select(entry)} onDoubleClick={() => entry.kind === "directory" && onNavigate(entry)} onKeyDown={(event) => keyActivate(event, entry)} onContextMenu={(event) => { menuTriggerRef.current = event.currentTarget; openMenu(event, entry); }}>
             <span className={`file-pane-icon ${entry.kind}`} aria-hidden="true">{entry.kind === "directory" ? "▰" : "▤"}</span><span className="file-pane-card-name">{entry.name}</span><span className="file-pane-card-meta">{entry.kind === "directory" ? labels.folder : formatSize(entry.size)}</span>
           </button>)}
         </div>

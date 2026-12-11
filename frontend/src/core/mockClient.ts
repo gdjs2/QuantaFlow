@@ -124,7 +124,7 @@ export const mockClient: TransferClient = {
     jobs.unshift(job);
     return structuredClone(job);
   },
-  async enqueueDownload(profileId, remotePath, localPath = remotePath.split("/").at(-1) ?? "download") {
+  async enqueueDownload(profileId, remotePath, localPath = remotePath.split("/").at(-1) ?? "download", recursive = false) {
     await delay();
     const job: TransferJob = {
       id: crypto.randomUUID(),
@@ -134,6 +134,7 @@ export const mockClient: TransferClient = {
       destination: localPath,
       status: "queued",
       bytesTransferred: 0,
+      recursive,
     };
     jobs.unshift(job);
     return structuredClone(job);

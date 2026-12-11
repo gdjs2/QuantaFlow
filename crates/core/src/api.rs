@@ -66,6 +66,7 @@ pub trait CoreApi: Send + Sync {
         local_path: std::path::PathBuf,
         remote_path: RemotePath,
         direction: TransferDirection,
+        recursive: bool,
     ) -> CoreResult<TransferJob>;
     async fn list_jobs(&self) -> CoreResult<Vec<TransferJob>>;
     async fn cancel_job(&self, job_id: JobId) -> CoreResult<TransferJob>;

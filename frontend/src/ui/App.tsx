@@ -103,11 +103,14 @@ export default function App() {
   const [profileForm, setProfileForm] = useState<ConnectionProfile | null>(null);
   const [credentialSecret, setCredentialSecret] = useState("");
   const [passphraseSecret, setPassphraseSecret] = useState("");
+  const [storePassphrase, setStorePassphrase] = useState(false);
   const [passphrasePromptProfile, setPassphrasePromptProfile] = useState<ConnectionProfile | null>(null);
   const [passphrasePromptInput, setPassphrasePromptInput] = useState("");
+  const [storePromptPassphrase, setStorePromptPassphrase] = useState(false);
   const [passphrasePromptError, setPassphrasePromptError] = useState("");
   const [deleteTarget, setDeleteTarget] = useState<ConnectionProfile | null>(null);
   const [transferDirection, setTransferDirection] = useState<TransferDirection | null>(null);
+  const [transferIsDirectory, setTransferIsDirectory] = useState(false);
   const [conflictTarget, setConflictTarget] = useState<RemoteEntry | null>(null);
   const [localPath, setLocalPath] = useState("");
   const [uploadFile, setUploadFile] = useState<File | null>(null);
@@ -139,7 +142,14 @@ export default function App() {
   }, [appearance, settingsOpen, settingsDraft]);
   useEffect(() => {
     const agent = navigator.userAgent.toLowerCase();
-    document.documentElement.dataset.platform = /macintosh|mac os/.test(agent) ? "macos" : /windows/.test(agent) ? "windows" : "linux";
+    const tauriPlatform = import.meta.env.TAURI_ENV_PLATFORM?.toLowerCase();
+    document.documentElement.dataset.platform = tauriPlatform === "windows"
+      ? "windows"
+      : tauriPlatform === "macos" || tauriPlatform === "darwin"
+        ? "macos"
+        : tauriPlatform === "linux"
+          ? "linux"
+          : /macintosh|mac os/.test(agent) ? "macos" : /windows/.test(agent) ? "windows" : "linux";
   }, []);
   useEffect(() => { try { window.localStorage.setItem("quantaflow-recent-connections", JSON.stringify(recentIds)); } catch { /* recent connections are an optional convenience */ } }, [recentIds]);
   useEffect(() => { try { window.localStorage.setItem("quantaflow-default-sftp-backend", defaultSftpBackend); } catch { /* session default remains active */ } }, [defaultSftpBackend]);
@@ -177,7 +187,7 @@ export default function App() {
     void client.listDirectory(selectedProfile.id, directory).then((items) => { if (active) setEntries(items); }).catch((reason: unknown) => {
       if (!active) return;
       if (requiresPrivateKeyPassphrase(reason) && selectedProfile.protocol === "sftp" && selectedProfile.sftpBackend === "embedded" && selectedProfile.authentication?.kind === "private_key") {
-        setPassphrasePromptProfile(selectedProfile); setPassphrasePromptInput(""); setPassphrasePromptError("");
+        setPassphrasePromptProfile(selectedProfile); setPassphrasePromptInput(""); setStorePromptPassphrase(Boolean(selectedProfile.authentication?.kind === "private_key" && selectedProfile.authentication.passphrase_credential_id && !selectedProfile.authentication.passphrase_credential_id.startsWith("session:"))); setPassphrasePromptError("");
       } else {
         setError(reason instanceof Error ? reason.message : t("notice.listFailed"));
       }
@@ -202,7 +212,7 @@ export default function App() {
   }
 
   function beginNewProfile() {
-    setCredentialSecret(""); setPassphraseSecret("");
+    setCredentialSecret(""); setPassphraseSecret(""); setStorePassphrase(false);
     setProfileForm({ ...createDefaultConnectionProfile(), sftpBackend: defaultSftpBackend });
   }
 
@@ -294,6 +304,7 @@ export default function App() {
 
   function openTransfer(direction: TransferDirection, entry?: RemoteEntry, localItem?: LocalItem) {
     setTransferDirection(direction);
+    setTransferIsDirectory(entry?.kind === "directory");
     setRemotePath(direction === "download" && entry ? entry.path : joinRemote(directory, entry?.name ?? ""));
     setLocalPath(direction === "upload" && localItem && isTauri() ? localItem.source : "");
     setUploadFile(direction === "upload" ? localItem?.file ?? null : null);
@@ -303,12 +314,24 @@ export default function App() {
     if (!transferDirection) return;
     try {
       if (transferDirection === "upload") {
+        if (transferIsDirectory) {
+          const selected = await openFileDialog({ multiple: false, directory: true });
+          if (typeof selected === "string") {
+            setLocalPath(selected);
+            const folderName = selected.replace(/[\\/]+$/, "").split(/[\\/]/).at(-1) || "";
+            setRemotePath((path) => !path || path === directory ? joinRemote(directory, folderName) : path);
+          }
+          return;
+        }
         const selected = await openFileDialog({ multiple: false, directory: false });
         if (typeof selected === "string") {
           const filename = selected.split(/[\\/]/).at(-1) ?? "";
           setLocalPath(selected);
           setRemotePath((path) => !path || path === directory ? joinRemote(directory, filename) : path);
         }
+      } else if (transferIsDirectory) {
+        const selected = await openFileDialog({ directory: true, multiple: false });
+        if (typeof selected === "string") setLocalPath(selected);
       } else {
         const selected = await saveFileDialog({ defaultPath: remotePath.split("/").filter(Boolean).at(-1) || undefined });
         if (selected) setLocalPath(selected);
@@ -339,7 +362,7 @@ export default function App() {
     const profile = passphrasePromptProfile;
     if (!profile || profile.authentication?.kind !== "private_key" || !passphrasePromptInput) return;
     setActionBusy(true); setPassphrasePromptError("");
-    const credentialId = profile.authentication.passphrase_credential_id ?? crypto.randomUUID();
+    const credentialId = `${storePromptPassphrase ? "" : "session:"}${crypto.randomUUID()}`;
     const updated: ConnectionProfile = {
       ...profile,
       authentication: { ...profile.authentication, passphrase_credential_id: credentialId },
@@ -350,7 +373,7 @@ export default function App() {
       setProfiles((current) => current.map((item) => item.id === updated.id ? updated : item));
       setPassphrasePromptProfile(null); setPassphrasePromptInput(""); setPassphrasePromptError("");
       connectProfile(updated);
-      setNotice(t("connections.passphraseSaved"));
+      setNotice(t(storePromptPassphrase ? "connections.passphraseSaved" : "connections.passphraseUsedOnce"));
     } catch (reason) {
       setPassphrasePromptError(reason instanceof Error ? reason.message : t("connections.passphraseSaveFailed"));
     } finally { setActionBusy(false); }
@@ -376,9 +399,9 @@ export default function App() {
       if (transferDirection === "upload") {
         const source = isTauri() ? localPath.trim() ? { kind: "local-path" as const, path: localPath.trim() } : null : uploadFile ? { kind: "browser-file" as const, file: uploadFile } : null;
         if (!source) throw new Error(t("files.selectUploadFile"));
-        await client.enqueueUpload(selectedProfile.id, source, remotePath.trim());
+        await client.enqueueUpload(selectedProfile.id, source, remotePath.trim(), transferIsDirectory);
       } else {
-        await client.enqueueDownload(selectedProfile.id, remotePath.trim(), isTauri() ? localPath.trim() : undefined);
+        await client.enqueueDownload(selectedProfile.id, remotePath.trim(), isTauri() ? localPath.trim() : undefined, transferIsDirectory);
       }
       setJobs(await client.listJobs()); setTransferDirection(null); setConflictTarget(null); setNotice(t("queue.added"));
     }
@@ -406,7 +429,7 @@ export default function App() {
         }
         await client.enqueueUpload(job.profileId, source, job.destination);
       } else {
-        await client.enqueueDownload(job.profileId, job.source, isTauri() ? job.destination : undefined);
+        await client.enqueueDownload(job.profileId, job.source, isTauri() ? job.destination : undefined, job.recursive ?? false);
       }
       setJobs(await client.listJobs()); setQueueTab("active"); setNotice(t("queue.retryAdded"));
     } catch (reason) { setError(reason instanceof Error ? reason.message : t("notice.queueFailed")); }
@@ -468,6 +491,7 @@ export default function App() {
     sftp: t("protocol.sftp"), ftp: t("protocol.ftp"), ftps: t("protocol.ftps", { mode: t("protocol.auto") }), authentication: t("connections.authentication"),
     password: t("connections.password"), privateKey: t("connections.privateKey"), sshAgent: t("connections.sshAgent"), anonymous: t("connections.anonymous"),
     passwordValue: t("connections.passwordSecret"), privateKeyPath: t("connections.privateKeyPath"), browseKey: t("connections.browseKey"), passphrase: t("connections.passphrase"),
+    rememberPassphrase: t("connections.rememberPassphrase"), rememberPassphraseHelp: t("connections.rememberPassphraseHelp"),
     advanced: t("connections.advancedOptions"), remoteDirectory: t("connections.remoteDirectory"), sftpBackend: t("connections.sftpBackend"), embedded: t("protocol.builtInSsh"), openssh: t("protocol.openssh"),
     ftpsMode: t("connections.ftpsMode"), auto: t("protocol.auto"), explicit: t("protocol.explicit"), implicit: t("protocol.implicit"), noDowngrade: t("connections.noDowngrade"),
     opensshHelp: t("connections.opensshAuthHelp"), requiredName: t("connections.requiredName"), requiredHost: t("connections.requiredHost"), invalidPort: t("connections.invalidPort"),
@@ -487,6 +511,7 @@ export default function App() {
 
   const editProfile = (profile: ConnectionProfile) => {
     setCredentialSecret(""); setPassphraseSecret("");
+    setStorePassphrase(Boolean(profile.authentication?.kind === "private_key" && profile.authentication.passphrase_credential_id && !profile.authentication.passphrase_credential_id.startsWith("session:")));
     let authentication = profile.authentication;
     if (profile.protocol === "sftp" && profile.sftpBackend === "openssh") {
       if (authentication?.kind === "password") authentication = { kind: "ssh_agent" };
@@ -500,12 +525,12 @@ export default function App() {
     <div className="connection-card-actions"><button className="secondary-button" type="button" onClick={() => connectProfile(profile)}>{recent ? t("connections.reconnect") : t("connections.connect")}</button><button className="icon-button" type="button" aria-label={t("connections.edit", { name: profile.name })} onClick={() => editProfile(profile)}>✎</button><button className="icon-button delete-card-action" type="button" aria-label={t("connections.delete", { name: profile.name })} onClick={() => setDeleteTarget(profile)}>×</button></div>
   </article>;
   const transferList = <div className="transfer-list">{queuedJobs.map((job) => {
-    const percent = job.totalBytes ? Math.min(100, Math.round((job.bytesTransferred / job.totalBytes) * 100)) : 0;
+    const percent = job.totalBytes ? Math.min(100, Math.round((job.bytesTransferred / job.totalBytes) * 100)) : null;
     return <article className="transfer-row" key={job.id}>
       <span className={`transfer-direction ${job.direction}`} aria-hidden="true">{job.direction === "upload" ? "↑" : "↓"}</span>
       <div className="transfer-main"><div className="transfer-title"><strong>{job.source.split(/[\\/]/).at(-1)}</strong><span>{job.direction === "upload" ? t("queue.uploadTo", { destination: job.destination }) : t("queue.downloadFrom", { source: job.source })}</span></div>
-        {(job.status === "queued" || job.status === "running") && <div className="transfer-progress" role="progressbar" aria-label={t("queue.transferProgress", { name: job.source })} aria-valuenow={percent} aria-valuemin={0} aria-valuemax={100}><span style={{ width: `${percent}%` }} /></div>}
-        <p>{job.status === "running" ? t("queue.progress", { transferred: formatBytes(job.bytesTransferred), total: formatBytes(job.totalBytes), percent }) : job.status === "queued" ? t("queue.waiting") : job.status === "failed" ? t("status.failed") : job.status === "cancelled" ? t("status.cancelled") : t("status.completed")}</p>
+        {(job.status === "queued" || job.status === "running") && <div className={`transfer-progress ${job.status === "running" && percent === null ? "indeterminate" : ""}`} role="progressbar" aria-label={t("queue.transferProgress", { name: job.source })} aria-valuemin={0} aria-valuemax={100} {...(percent === null ? {} : { "aria-valuenow": percent })}><span style={percent === null ? undefined : { width: `${percent}%` }} /></div>}
+        <p>{job.status === "running" ? percent === null ? t("queue.progressUnknown", { transferred: formatBytes(job.bytesTransferred) }) : t("queue.progress", { transferred: formatBytes(job.bytesTransferred), total: formatBytes(job.totalBytes), percent }) : job.status === "queued" ? t("queue.waiting") : job.status === "failed" ? t("status.failed") : job.status === "cancelled" ? t("status.cancelled") : t("status.completed")}</p>
         {job.error && <details className="technical-details"><summary>{t("queue.technicalDetails")}</summary><pre>{job.error}</pre></details>}
       </div><StatusPill status={job.status} />
       {(job.status === "running" || job.status === "queued") && <button className="icon-button" type="button" onClick={() => void cancelJob(job.id)} aria-label={t("queue.cancel", { name: job.source })}>×</button>}
@@ -573,11 +598,11 @@ export default function App() {
           {selectedProfile && <div className="workspace-status"><span className="connected-dot" />{t("connections.connected")}<span>·</span>{protocolLabel(selectedProfile)}<span className="status-path">{directory}</span><button className="text-button" type="button" onClick={() => editProfile(selectedProfile)}>{t("connections.trustSettings")}</button></div>}
           <div className="pane-grid">
             <section className="pane-column local-pane" aria-labelledby="local-pane-heading"><header className="pane-column-heading"><span className="pane-column-icon" aria-hidden="true">▱</span><div><h2 id="local-pane-heading">{t("files.local")}</h2><span>{t("files.thisDevice")}</span></div></header>
-              <FilePane<LocalPaneEntry> className="local-file-browser" entries={localPaneEntries} currentPath={localDirectoryPath || t("files.browserLocalFiles")} onPathChange={(path) => void navigateLocalDirectory(path)} onNavigate={(entry) => void navigateLocalDirectory(entry.path)} onUpload={() => { if (isTauri()) void chooseLocalFiles(); else document.getElementById("browser-file-input")?.click(); }} toolbarActions={[{ id: "choose-folder", label: t("files.chooseLocalFolder") }]} onAction={(action, entry) => { if (action === "choose-folder") { void chooseLocalFolder(); return; } if (action !== "upload" || !entry) return; const local = localItems.find((item) => item.source === entry.source); if (local) openTransfer("upload", entry, local); }} rowActions={[{ id: "upload", label: t("files.upload"), disabled: (entry) => entry.kind !== "file" }]} loading={localDirectoryBusy} emptyMessage={t("files.localEmptyHelp")} labels={labels} />
+              <FilePane<LocalPaneEntry> className="local-file-browser" entries={localPaneEntries} currentPath={localDirectoryPath || t("files.browserLocalFiles")} onPathChange={(path) => void navigateLocalDirectory(path)} onNavigate={(entry) => void navigateLocalDirectory(entry.path)} onUpload={() => { if (isTauri()) void chooseLocalFiles(); else document.getElementById("browser-file-input")?.click(); }} dragSource="local" dragDirectories={isTauri()} onDropEntry={(dragged) => { if (dragged.source !== "remote") return; const remote = entries.find((entry) => entry.path === dragged.path); if (remote) openTransfer("download", remote); }} toolbarActions={[{ id: "choose-folder", label: t("files.chooseLocalFolder") }]} onAction={(action, entry) => { if (action === "choose-folder") { void chooseLocalFolder(); return; } if (action !== "upload" || !entry) return; const local = localItems.find((item) => item.source === entry.source); if (local) openTransfer("upload", local.entry, local); }} rowActions={[{ id: "upload", label: t("files.upload"), disabled: (entry) => entry.kind !== "file" }]} loading={localDirectoryBusy} emptyMessage={t("files.localEmptyHelp")} labels={labels} />
               <input id="browser-file-input" className="visually-hidden-input" type="file" multiple aria-label={t("files.chooseFiles")} onChange={(event) => { addBrowserFiles(event.currentTarget.files); event.currentTarget.value = ""; }} />
             </section>
             <section className="pane-column remote-pane" aria-labelledby="remote-pane-heading"><header className="pane-column-heading"><span className="pane-column-icon remote" aria-hidden="true">▤</span><div><h2 id="remote-pane-heading">{t("files.remote")}</h2><span>{selectedProfile?.host ?? t("files.noConnection")}</span></div><button className="icon-button" type="button" aria-label={t("files.refresh")} disabled={!selectedProfile || directoryBusy} onClick={() => setDirectoryRevision((value) => value + 1)}>↻</button></header>
-              <FilePane<RemoteEntry> className="remote-file-browser" entries={remotePaneEntries} currentPath={directory} onPathChange={(path) => setDirectory(path || "/")} onNavigate={(entry) => { if (entry.kind === "directory") setDirectory(entry.path); }} onDownload={(entry) => openTransfer("download", entry)} loading={directoryBusy} emptyMessage={selectedProfile ? t("files.empty") : t("files.noConnection")} labels={labels} />
+              <FilePane<RemoteEntry> className="remote-file-browser" entries={remotePaneEntries} currentPath={directory} onPathChange={(path) => setDirectory(path || "/")} onNavigate={(entry) => { if (entry.kind === "directory") setDirectory(entry.path); }} onDownload={(entry) => openTransfer("download", entry)} dragSource="remote" dragDirectories={isTauri()} onDropEntry={(dragged) => { if (dragged.source !== "local") return; const local = localItems.find((item) => item.source === dragged.path || item.entry.path === dragged.path); if (local) openTransfer("upload", local.entry, local); }} rowActions={[{ id: "download-directory", label: t("files.downloadDirectory"), disabled: (entry) => !isTauri() || entry.kind !== "directory" }]} onAction={(action, entry) => { if (action === "download-directory" && entry?.kind === "directory") openTransfer("download", entry); }} loading={directoryBusy} emptyMessage={selectedProfile ? t("files.empty") : t("files.noConnection")} labels={labels} />
             </section>
           </div>
           <div className="drop-hint">{t("files.dragHint")}</div>
@@ -587,9 +612,19 @@ export default function App() {
         {section === "transfers" && <div className="transfers-page"><div className="page-heading"><div><p className="eyebrow">{t("navigation.transfers")}</p><h1>{t("queue.title")}</h1><p className="muted">{t("queue.pageDescription")}</p></div></div><div className="queue-full-tabs" role="tablist" aria-label={t("queue.title")}><button role="tab" aria-selected={queueTab === "active"} type="button" onClick={() => setQueueTab("active")}>{t("queue.activeTab")}</button><button role="tab" aria-selected={queueTab === "completed"} type="button" onClick={() => setQueueTab("completed")}>{t("queue.completedTab")}</button><button role="tab" aria-selected={queueTab === "failed"} type="button" onClick={() => setQueueTab("failed")}>{t("queue.failedTab")}</button></div>{transferList}</div>}
       </section>
     </div>
-    {profileForm && <ConnectionDialog open value={profileForm} defaultSftpBackend={defaultSftpBackend} secrets={{ password: credentialSecret, passphrase: passphraseSecret }} keyPaths={discoveredKeys} error={error} busy={actionBusy} labels={connectionDialogLabels}
+    {profileForm && <ConnectionDialog open value={profileForm} defaultSftpBackend={defaultSftpBackend} secrets={{ password: credentialSecret, passphrase: passphraseSecret, storePassphrase }} keyPaths={discoveredKeys} error={error} busy={actionBusy} labels={connectionDialogLabels}
       onChange={setProfileForm}
       onSecretChange={(field, value) => field === "password" ? setCredentialSecret(value) : setPassphraseSecret(value)}
+      onStorePassphraseChange={(store) => {
+        setStorePassphrase(store);
+        setProfileForm((current) => {
+          if (!current || current.authentication?.kind !== "private_key") return current;
+          const id = current.authentication.passphrase_credential_id;
+          const isPersistent = Boolean(id && !id.startsWith("session:"));
+          if (isPersistent !== store && !passphraseSecret) return { ...current, authentication: { ...current.authentication, passphrase_credential_id: null } };
+          return current;
+        });
+      }}
       onSubmit={(submission) => void saveProfile(submission)}
       onCancel={() => { setCredentialSecret(""); setPassphraseSecret(""); setProfileForm(null); setError(""); }}
       onDiscoverKeyPaths={() => discoverHosts()}
@@ -598,15 +633,16 @@ export default function App() {
       <div className="dialog-heading"><h2 id="key-passphrase-title">{t("connections.passphrasePromptTitle")}</h2><button type="button" className="dialog-close" aria-label={t("app.dismiss")} disabled={actionBusy} onClick={() => { setPassphrasePromptProfile(null); setPassphrasePromptInput(""); setError(t("connections.passphraseNeeded")); }}>×</button></div>
       <p className="muted">{t("connections.passphrasePrompt", { name: passphrasePromptProfile.name })}</p>
       <label>{t("connections.passphrase")}<input type="password" autoFocus autoComplete="off" required value={passphrasePromptInput} onChange={(event) => setPassphrasePromptInput(event.target.value)} /></label>
-      <p className="dialog-help-note">{t(isTauri() ? "connections.passphraseVaultNote" : "connections.passphraseServiceVaultNote")}</p>
+      <label className="connection-dialog__check"><input type="checkbox" checked={storePromptPassphrase} onChange={(event) => setStorePromptPassphrase(event.target.checked)} /><span><strong>{t("connections.rememberPassphrase")}</strong><small>{t("connections.rememberPassphraseHelp")}</small></span></label>
+      <p className="dialog-help-note">{t(storePromptPassphrase ? isTauri() ? "connections.passphraseVaultNote" : "connections.passphraseServiceVaultNote" : "connections.passphraseMemoryNote")}</p>
       {passphrasePromptError && <p className="form-error" role="alert">{passphrasePromptError}</p>}
       <div className="dialog-actions"><button className="secondary-button" type="button" disabled={actionBusy} onClick={() => { setPassphrasePromptProfile(null); setPassphrasePromptInput(""); setError(t("connections.passphraseNeeded")); }}>{t("app.cancel")}</button><button className="primary-button" type="submit" disabled={actionBusy}>{actionBusy ? t("connections.unlocking") : t("connections.unlockAndConnect")}</button></div>
     </form></div>}
     {deleteTarget && <div className="modal-backdrop" role="presentation"><section className="dialog compact-dialog" role="alertdialog" aria-labelledby="delete-dialog-title" aria-describedby="delete-dialog-description"><h2 id="delete-dialog-title">{t("connections.deleteTitle")}</h2><p id="delete-dialog-description">{t("connections.deleteConfirm", { name: deleteTarget.name })}</p>{error && <p className="form-error" role="alert">{error}</p>}<div className="dialog-actions"><button className="secondary-button" type="button" onClick={() => setDeleteTarget(null)}>{t("app.cancel")}</button><button className="danger-button" type="button" disabled={actionBusy} onClick={() => void deleteProfile()}>{t("app.delete")}</button></div></section></div>}
-    {transferDirection && <div className="modal-backdrop" role="presentation"><form className="dialog" aria-labelledby="transfer-dialog-title" onSubmit={(event) => void queueTransfer(event)}><div className="dialog-heading"><h2 id="transfer-dialog-title">{t(transferDirection === "upload" ? "files.uploadTitle" : "files.downloadTitle")}</h2><button type="button" className="dialog-close" aria-label={t("app.dismiss")} onClick={() => setTransferDirection(null)}>×</button></div><p className="muted">{t(isTauri() ? "files.desktopPathHelp" : "files.browserPathHelp")}</p>
-      {transferDirection === "upload" && (isTauri() ? <div className="path-picker"><label htmlFor="local-upload-path">{t("files.localPath")}</label><div><input id="local-upload-path" required readOnly autoFocus value={localPath} placeholder={t("files.noFileSelected")} /><button className="secondary-button" type="button" aria-label={t("files.chooseUploadFile")} onClick={() => void chooseLocalPath()}>{t("files.chooseFile")}</button></div></div> : <label>{t("files.localFile")}<input type="file" required={!uploadFile} autoFocus aria-label={t("files.localFile")} onChange={(event) => { const file = event.currentTarget.files?.[0] ?? null; setUploadFile(file); if (file) setRemotePath((path) => !path || path === directory ? joinRemote(directory, file.name) : path); }} /></label>)}
-      {transferDirection === "download" && isTauri() && <div className="path-picker"><label htmlFor="local-download-path">{t("files.localPath")}</label><div><input id="local-download-path" required readOnly autoFocus value={localPath} placeholder={t("files.noSaveLocation")} /><button className="secondary-button" type="button" aria-label={t("files.chooseSaveLocation")} onClick={() => void chooseLocalPath()}>{t("files.chooseLocation")}</button></div></div>}
-      <label>{t("files.remotePath")}<input required value={remotePath} onChange={(event) => setRemotePath(event.target.value)} /></label>{error && <p className="form-error" role="alert">{error}</p>}<div className="dialog-actions"><button className="secondary-button" type="button" onClick={() => setTransferDirection(null)}>{t("app.cancel")}</button><button className="primary-button" type="submit" disabled={actionBusy}>{actionBusy ? t("queue.adding") : t("queue.addTransfer")}</button></div>
+    {transferDirection && <div className="modal-backdrop" role="presentation"><form className="dialog" aria-labelledby="transfer-dialog-title" onSubmit={(event) => void queueTransfer(event)}><div className="dialog-heading"><h2 id="transfer-dialog-title">{t(transferDirection === "upload" ? "files.uploadTitle" : transferIsDirectory ? "files.downloadDirectoryTitle" : "files.downloadTitle")}</h2><button type="button" className="dialog-close" aria-label={t("app.dismiss")} onClick={() => { setTransferDirection(null); setTransferIsDirectory(false); }}>×</button></div><p className="muted">{t(isTauri() ? transferIsDirectory ? "files.desktopDirectoryPathHelp" : "files.desktopPathHelp" : "files.browserPathHelp")}</p>
+      {transferDirection === "upload" && (isTauri() ? <div className="path-picker"><label htmlFor="local-upload-path">{t(transferIsDirectory ? "files.localFolder" : "files.localPath")}</label><div><input id="local-upload-path" required readOnly autoFocus value={localPath} placeholder={t(transferIsDirectory ? "files.noFolderSelected" : "files.noFileSelected")} /><button className="secondary-button" type="button" aria-label={t(transferIsDirectory ? "files.chooseFolder" : "files.chooseUploadFile")} onClick={() => void chooseLocalPath()}>{t(transferIsDirectory ? "files.chooseFolder" : "files.chooseFile")}</button></div></div> : <label>{t("files.localFile")}<input type="file" required={!uploadFile} autoFocus aria-label={t("files.localFile")} onChange={(event) => { const file = event.currentTarget.files?.[0] ?? null; setUploadFile(file); if (file) setRemotePath((path) => !path || path === directory ? joinRemote(directory, file.name) : path); }} /></label>)}
+      {transferDirection === "download" && isTauri() && <div className="path-picker"><label htmlFor="local-download-path">{t(transferIsDirectory ? "files.localFolder" : "files.localPath")}</label><div><input id="local-download-path" required readOnly autoFocus value={localPath} placeholder={t(transferIsDirectory ? "files.noFolderSelected" : "files.noSaveLocation")} /><button className="secondary-button" type="button" aria-label={t(transferIsDirectory ? "files.chooseFolder" : "files.chooseSaveLocation")} onClick={() => void chooseLocalPath()}>{t(transferIsDirectory ? "files.chooseFolder" : "files.chooseLocation")}</button></div></div>}
+      <label>{t("files.remotePath")}<input required value={remotePath} onChange={(event) => setRemotePath(event.target.value)} /></label>{error && <p className="form-error" role="alert">{error}</p>}<div className="dialog-actions"><button className="secondary-button" type="button" onClick={() => { setTransferDirection(null); setTransferIsDirectory(false); }}>{t("app.cancel")}</button><button className="primary-button" type="submit" disabled={actionBusy}>{actionBusy ? t("queue.adding") : t("queue.addTransfer")}</button></div>
     </form></div>}
     {conflictTarget && <div className="modal-backdrop conflict-backdrop" role="presentation"><section className="dialog compact-dialog" role="alertdialog" aria-labelledby="file-conflict-title" aria-describedby="file-conflict-description"><h2 id="file-conflict-title">{t("queue.conflictTitle")}</h2><p id="file-conflict-description">{t("queue.conflictMessage", { name: conflictTarget.name })}</p><div className="dialog-actions"><button className="secondary-button" type="button" onClick={() => setConflictTarget(null)}>{t("app.cancel")}</button><button className="primary-button" type="button" disabled={actionBusy} onClick={() => void queueTransfer(undefined, true)}>{t("queue.replace")}</button></div></section></div>}
     {settingsOpen && settingsDraft && <SettingsDialog open values={settingsDraft} labels={settingsDialogLabels} onChange={(values) => { setSettingsDraft(values); void i18n.changeLanguage(values.language); }} onSubmit={(values) => void saveSettings(values)} onCancel={closeSettings} onAddDiscoveryPath={addSettingsPath} onRemoveDiscoveryPath={removeSettingsPath} />}

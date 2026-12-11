@@ -58,6 +58,7 @@ export interface TransferJob {
   bytesTransferred: number;
   totalBytes?: number;
   error?: string;
+  recursive?: boolean;
 }
 
 export interface TransferRequest {
@@ -79,8 +80,8 @@ export interface TransferClient {
   discoverPrivateKeys(options?: DiscoveryOptions): Promise<string[]>;
   listDirectory(profileId: string, path: string): Promise<RemoteEntry[]>;
   listLocalDirectory(path: string): Promise<RemoteEntry[]>;
-  enqueueUpload(profileId: string, source: UploadSource, remotePath: string): Promise<TransferJob>;
-  enqueueDownload(profileId: string, remotePath: string, localPath?: string): Promise<TransferJob>;
+  enqueueUpload(profileId: string, source: UploadSource, remotePath: string, recursive?: boolean): Promise<TransferJob>;
+  enqueueDownload(profileId: string, remotePath: string, localPath?: string, recursive?: boolean): Promise<TransferJob>;
   listJobs(): Promise<TransferJob[]>;
   cancelJob(jobId: string): Promise<TransferJob>;
   setConcurrency(limit: number): Promise<TransferJob[]>;

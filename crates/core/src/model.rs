@@ -249,6 +249,9 @@ pub struct TransferRequest {
     pub direction: TransferDirection,
     pub local_path: PathBuf,
     pub remote_path: RemotePath,
+    /// Download a remote directory tree into an existing local directory.
+    #[serde(default)]
+    pub recursive: bool,
     pub conflict_policy: ConflictPolicy,
 }
 

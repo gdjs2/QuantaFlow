@@ -122,9 +122,13 @@
     "discoverKeys": "发现 SSH 密钥",
     "passphrasePromptTitle": "解锁私钥",
     "passphrasePrompt": "{{name}} 使用的私钥已加密。请输入密钥口令以继续连接。",
+    "rememberPassphrase": "将口令保存到系统密钥环",
+    "rememberPassphraseHelp": "取消勾选时，仅在应用或服务运行期间保存在内存中。",
+    "passphraseMemoryNote": "口令仅保存在内存中；应用或服务重启后需要再次输入。",
     "passphraseVaultNote": "密钥口令会保存在系统凭据库中，不会写入连接配置文件。",
     "passphraseNeeded": "此加密私钥需要口令才能连接。",
     "passphraseSaved": "密钥口令已安全保存，正在连接…",
+    "passphraseUsedOnce": "口令仅在当前会话中保存在内存中。正在连接…",
     "unlockAndConnect": "解锁并连接",
     "unlocking": "正在解锁…",
     "passphraseSaveFailed": "无法将密钥口令保存到系统凭据库。",
@@ -198,7 +202,7 @@
     "filterRemote": "筛选远程文件",
     "searchLocal": "搜索本地文件",
     "uploadEntry": "上传 {{name}}",
-    "dragHint": "选择一个本地文件，并使用其上下文菜单加入上传任务。",
+    "dragHint": "在两侧窗格之间拖动文件，或使用文件的上下文菜单加入上传或下载任务。",
     "retryChooseFile": "重试上传前，请重新选择原始本地文件。",
     "currentDirectory": "当前文件夹",
     "listView": "列表视图",
@@ -212,7 +216,13 @@
     "viewMode": "视图模式",
     "filesAndFolders": "文件和文件夹",
     "browserFolderAccess": "在浏览器中选择文件以浏览或上传。",
-    "kind": "类型"
+    "kind": "类型",
+    "downloadDirectory": "下载文件夹",
+    "downloadDirectoryTitle": "加入文件夹下载任务",
+    "localFolder": "本地目标文件夹",
+    "chooseFolder": "选择文件夹",
+    "noFolderSelected": "尚未选择目标文件夹",
+    "desktopDirectoryPathHelp": "选择一个已有的本地文件夹，远程文件夹中的内容将复制到该文件夹。"
   },
   "queue": {
     "title": "传输队列",
@@ -243,7 +253,8 @@
     "pageDescription": "查看进度、重试失败的传输，或取消正在进行的任务。",
     "conflictTitle": "远程文件已存在",
     "conflictMessage": "此文件夹中已存在 {{name}}。是否用上传文件替换？",
-    "replace": "替换文件"
+    "replace": "替换文件",
+    "progressUnknown": "已传输 {{transferred}}"
   },
   "status": {
     "queued": "排队中",

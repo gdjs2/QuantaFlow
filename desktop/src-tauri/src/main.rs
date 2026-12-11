@@ -61,6 +61,8 @@ enum CoreRequest {
         local_path: String,
         remote_path: String,
         direction: TransferDirection,
+        #[serde(default)]
+        recursive: bool,
     },
     ListJobs,
     CancelJob {
@@ -172,12 +174,14 @@ async fn core_request(state: State<'_, AppState>, request: CoreRequest) -> Resul
             local_path,
             remote_path,
             direction,
+            recursive,
         } => core
             .enqueue_transfer(
                 profile_id,
                 local_path.into(),
                 RemotePath::new(remote_path),
                 direction,
+                recursive,
             )
             .await
             .map(|value| json!(value)),

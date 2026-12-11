@@ -54,7 +54,7 @@ impl CredentialStore for SystemCredentialStore {
     }
 }
 
-/// Explicitly test-only memory vault. Never selected by production constructors.
+/// Process-memory vault used for secrets that the user chose not to persist.
 #[derive(Default)]
 pub struct MemoryCredentialStore(Mutex<std::collections::HashMap<String, String>>);
 impl CredentialStore for MemoryCredentialStore {
@@ -79,6 +79,56 @@ impl CredentialStore for MemoryCredentialStore {
             .map_err(|_| CredentialStoreError::Unavailable)?
             .remove(id);
         Ok(())
+    }
+}
+
+/// Resolves `session:` IDs only from memory and all other IDs only from the
+/// persistent system vault. A temporary value can therefore never silently
+/// fall back to a previously saved keyring secret.
+pub struct SessionCredentialStore {
+    persistent: Arc<dyn CredentialStore>,
+    temporary: Arc<MemoryCredentialStore>,
+}
+
+impl SessionCredentialStore {
+    pub fn new(
+        persistent: Arc<dyn CredentialStore>,
+        temporary: Arc<MemoryCredentialStore>,
+    ) -> Self {
+        Self {
+            persistent,
+            temporary,
+        }
+    }
+
+    fn is_temporary(id: &str) -> bool {
+        id.starts_with("session:")
+    }
+}
+
+impl CredentialStore for SessionCredentialStore {
+    fn set(&self, id: &str, secret: &str) -> Result<(), CredentialStoreError> {
+        if Self::is_temporary(id) {
+            self.temporary.set(id, secret)
+        } else {
+            self.persistent.set(id, secret)
+        }
+    }
+
+    fn get(&self, id: &str) -> Result<String, CredentialStoreError> {
+        if Self::is_temporary(id) {
+            self.temporary.get(id)
+        } else {
+            self.persistent.get(id)
+        }
+    }
+
+    fn delete(&self, id: &str) -> Result<(), CredentialStoreError> {
+        if Self::is_temporary(id) {
+            self.temporary.delete(id)
+        } else {
+            self.persistent.delete(id)
+        }
     }
 }
 
@@ -126,6 +176,28 @@ mod tests {
         assert_eq!(
             sftp.resolve_secret("ftp-credential").await.as_deref(),
             Some("do-not-log-this")
+        );
+    }
+
+    #[test]
+    fn session_credentials_stay_in_memory_and_never_fall_back_to_persistent_vault() {
+        let persistent = Arc::new(MemoryCredentialStore::default());
+        let temporary = Arc::new(MemoryCredentialStore::default());
+        let combined = SessionCredentialStore::new(persistent.clone(), temporary.clone());
+        combined.set("saved", "persistent-secret").unwrap();
+        combined.set("session:one-time", "memory-secret").unwrap();
+
+        assert_eq!(persistent.get("saved").unwrap(), "persistent-secret");
+        assert_eq!(temporary.get("session:one-time").unwrap(), "memory-secret");
+        assert_eq!(
+            combined.get("session:missing"),
+            Err(CredentialStoreError::NotFound)
+        );
+
+        combined.delete("session:one-time").unwrap();
+        assert_eq!(
+            temporary.get("session:one-time"),
+            Err(CredentialStoreError::NotFound)
         );
     }
 }

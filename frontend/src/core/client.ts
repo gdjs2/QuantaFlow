@@ -13,7 +13,7 @@ export type CoreRequest =
   | { operation: "discover_private_keys" }
   | { operation: "list_directory"; profile_id: string; path: string }
   | { operation: "list_local_directory"; path: string }
-  | { operation: "enqueue_transfer"; profile_id: string; local_path: string; remote_path: string; direction: TransferDirection }
+  | { operation: "enqueue_transfer"; profile_id: string; local_path: string; remote_path: string; direction: TransferDirection; recursive?: boolean }
   | { operation: "list_jobs" }
   | { operation: "cancel_job"; job_id: string }
   | { operation: "set_concurrency"; limit: number };
@@ -43,7 +43,7 @@ interface WireEntry {
 
 interface WireJob {
   id: string;
-  request: { profile_id: string; direction: TransferDirection; local_path: string; remote_path: string };
+  request: { profile_id: string; direction: TransferDirection; local_path: string; remote_path: string; recursive?: boolean };
   state: { state: TransferJob["status"]; detail?: string };
   progress: { bytes_transferred: number; total_bytes: number | null };
 }
@@ -65,6 +65,7 @@ const fromWireJob = (job: WireJob): TransferJob => ({
   bytesTransferred: job.progress.bytes_transferred,
   totalBytes: job.progress.total_bytes ?? undefined,
   error: job.state.detail,
+  recursive: job.request.recursive ?? false,
 });
 
 /** Calls Rust core commands in-process through Tauri IPC; it never launches the CLI. */
@@ -143,15 +144,15 @@ export class TauriTransferClient implements TransferClient {
     }));
   }
 
-  async enqueueUpload(profileId: string, source: UploadSource, remotePath: string) {
+  async enqueueUpload(profileId: string, source: UploadSource, remotePath: string, recursive = false) {
     if (source.kind !== "local-path") throw new Error("Desktop uploads require a local file path.");
-    const job = await this.request<WireJob>({ operation: "enqueue_transfer", profile_id: profileId, local_path: source.path, remote_path: remotePath, direction: "upload" });
+    const job = await this.request<WireJob>({ operation: "enqueue_transfer", profile_id: profileId, local_path: source.path, remote_path: remotePath, direction: "upload", recursive });
     return fromWireJob(job);
   }
 
-  async enqueueDownload(profileId: string, remotePath: string, localPath?: string) {
+  async enqueueDownload(profileId: string, remotePath: string, localPath?: string, recursive = false) {
     if (!localPath) throw new Error("Desktop downloads require a local destination path.");
-    const job = await this.request<WireJob>({ operation: "enqueue_transfer", profile_id: profileId, local_path: localPath, remote_path: remotePath, direction: "download" });
+    const job = await this.request<WireJob>({ operation: "enqueue_transfer", profile_id: profileId, local_path: localPath, remote_path: remotePath, direction: "download", recursive });
     return fromWireJob(job);
   }
 

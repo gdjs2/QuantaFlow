@@ -48,6 +48,17 @@ with `cargo run -p quantaflow-cli -- credential set <credential-id>` (or use
 `credential delete <credential-id>` to remove it. Secrets are not written to
 profile files or included in command-line arguments. Linux vault availability
 depends on kernel-keyring support and the configured key expiry.
+The GUI's “Save passphrase in system keyring” option is off by default; when
+unchecked, the secret is kept only in process memory and will be requested
+again after the app or service restarts. Headless workflows opt into keyring
+storage with `profile create --store-passphrase`, then populate the returned
+credential ID with `credential set`.
+
+Use `download <profile-id> <remote-path> <local-path> --recursive` to copy a
+remote directory tree into an existing local destination folder. The GUI's
+folder context action and cross-pane drag-and-drop use the same recursive
+CoreApi path for uploads and downloads. Symbolic links inside either tree are
+not followed.
 
 `profile create <name> <host>` accepts `--protocol sftp|ftp|ftps`,
 `--username`, and `--port`. Defaults are SFTP with the embedded backend and

@@ -178,6 +178,7 @@ impl CoreApi for InMemoryCore {
         local_path: PathBuf,
         remote_path: RemotePath,
         direction: TransferDirection,
+        recursive: bool,
     ) -> CoreResult<TransferJob> {
         if !self
             .profiles
@@ -190,6 +191,7 @@ impl CoreApi for InMemoryCore {
         let request = TransferRequest {
             profile_id,
             direction,
+            recursive: direction == TransferDirection::Download && recursive,
             local_path,
             remote_path,
             conflict_policy: ConflictPolicy::Ask,

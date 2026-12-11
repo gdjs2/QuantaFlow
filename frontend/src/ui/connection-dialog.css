@@ -36,6 +36,10 @@
 .connection-dialog__field input:focus-visible, .connection-dialog__field select:focus-visible, .connection-dialog button:focus-visible { outline: 3px solid var(--focus-ring, #82cdb1); outline-offset: 2px; }
 .connection-dialog__field input[aria-invalid="true"] { border-color: var(--danger, #ae5149); }
 .connection-dialog__field-error { color: var(--danger, #a3463d); font-size: 11px; font-weight: 500; }
+.connection-dialog__check { display: flex; align-items: flex-start; gap: 9px; color: var(--connection-dialog-ink); font-size: 12px; line-height: 1.45; cursor: pointer; }
+.connection-dialog__check input { margin: 2px 0 0; accent-color: var(--accent, #168b68); }
+.connection-dialog__check span { display: grid; gap: 2px; }
+.connection-dialog__check small { color: var(--connection-dialog-muted); font-size: 11px; font-weight: 400; }
 .connection-dialog__key-row { display: flex; gap: 7px; }
 .connection-dialog__key-row input { min-width: 0; flex: 1; }
 .connection-dialog__advanced { margin-top: 17px; padding-top: 14px; border-top: 1px solid var(--connection-dialog-line); }

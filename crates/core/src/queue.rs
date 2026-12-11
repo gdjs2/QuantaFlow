@@ -164,6 +164,7 @@ mod tests {
         TransferRequest {
             profile_id,
             direction: TransferDirection::Upload,
+            recursive: false,
             local_path: PathBuf::from(name),
             remote_path: RemotePath::from(format!("/{name}")),
             conflict_policy: ConflictPolicy::Ask,

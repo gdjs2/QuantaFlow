@@ -43,6 +43,9 @@ enum Command {
         profile_id: String,
         remote_path: String,
         local_path: PathBuf,
+        /// Recursively download a remote directory into an existing local directory.
+        #[arg(long)]
+        recursive: bool,
     },
     Jobs,
     Cancel {
@@ -311,6 +314,7 @@ async fn execute(
                 local_path,
                 RemotePath::new(remote_path),
                 TransferDirection::Upload,
+                false,
             )
             .await?,
         )?,
@@ -318,12 +322,14 @@ async fn execute(
             profile_id,
             remote_path,
             local_path,
+            recursive,
         } => serde_json::to_value(
             core.enqueue_transfer(
                 parse_id(&profile_id)?,
                 local_path,
                 RemotePath::new(remote_path),
                 TransferDirection::Download,
+                recursive,
             )
             .await?,
         )?,
@@ -459,6 +465,26 @@ mod tests {
     use super::*;
     use quantaflow_core::{InMemoryCore, model::SftpBackend};
 
+    #[test]
+    fn download_accepts_recursive_directory_option() {
+        let args = Args::try_parse_from([
+            "quantaflow",
+            "download",
+            "profile-id",
+            "/remote/folder",
+            "/tmp/folder",
+            "--recursive",
+        ])
+        .unwrap();
+        assert!(matches!(
+            args.command,
+            Command::Download {
+                recursive: true,
+                ..
+            }
+        ));
+    }
+
     #[tokio::test]
     async fn cli_remote_and_queue_commands_call_core_api() {
         let core = InMemoryCore::default();
@@ -485,6 +511,7 @@ mod tests {
                 PathBuf::from("local"),
                 RemotePath::from("/remote"),
                 TransferDirection::Upload,
+                false,
             )
             .await
             .unwrap();

@@ -122,9 +122,13 @@
     "discoverKeys": "Discover SSH keys",
     "passphrasePromptTitle": "Unlock private key",
     "passphrasePrompt": "The private key for {{name}} is encrypted. Enter its passphrase to continue connecting.",
+    "rememberPassphrase": "Save passphrase in system keyring",
+    "rememberPassphraseHelp": "When unchecked, keep it in memory only until the app or service exits.",
+    "passphraseMemoryNote": "This passphrase is kept in memory only and will be requested again after the app or service restarts.",
     "passphraseVaultNote": "The passphrase will be stored in your system credential vault, not in the connection profile.",
     "passphraseNeeded": "This encrypted key needs a passphrase to connect.",
     "passphraseSaved": "Key passphrase saved securely. Connecting…",
+    "passphraseUsedOnce": "Passphrase will be kept in memory for this session. Connecting…",
     "unlockAndConnect": "Unlock and connect",
     "unlocking": "Unlocking…",
     "passphraseSaveFailed": "Could not save the key passphrase in the system credential vault.",
@@ -198,7 +202,7 @@
     "filterRemote": "Filter remote files",
     "searchLocal": "Search local files",
     "uploadEntry": "Upload {{name}}",
-    "dragHint": "Select a local file and use its context menu to queue an upload.",
+    "dragHint": "Drag files between panes or use a file’s context menu to queue an upload or download.",
     "retryChooseFile": "Choose the original local file again before retrying this upload.",
     "currentDirectory": "Current folder",
     "listView": "List view",
@@ -212,7 +216,13 @@
     "viewMode": "View mode",
     "filesAndFolders": "Files and folders",
     "browserFolderAccess": "Choose files in your browser to browse or upload them.",
-    "kind": "Type"
+    "kind": "Type",
+    "downloadDirectory": "Download folder",
+    "downloadDirectoryTitle": "Queue folder download",
+    "localFolder": "Local destination folder",
+    "chooseFolder": "Choose folder",
+    "noFolderSelected": "No destination folder selected",
+    "desktopDirectoryPathHelp": "Choose an existing local folder. The remote folder contents will be copied into it."
   },
   "queue": {
     "title": "Transfer queue",
@@ -243,7 +253,8 @@
     "pageDescription": "Review progress, retry failed transfers, or cancel active work.",
     "conflictTitle": "This remote file already exists",
     "conflictMessage": "{{name}} already exists in this folder. Replace it with the upload?",
-    "replace": "Replace file"
+    "replace": "Replace file",
+    "progressUnknown": "{{transferred}} transferred"
   },
   "status": {
     "queued": "Queued",
