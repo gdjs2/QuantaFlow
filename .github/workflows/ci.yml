@@ -204,6 +204,56 @@ jobs:
       - name: Install frontend dependencies
         run: npm --prefix frontend ci
 
+      - name: Configure macOS signing
+        if: runner.os == 'macOS'
+        shell: bash
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+        run: |
+          set -euo pipefail
+          if [[ -n "$APPLE_CERTIFICATE" && -n "$APPLE_CERTIFICATE_PASSWORD" && -n "$APPLE_API_KEY" && -n "$APPLE_API_ISSUER" && -n "$APPLE_API_KEY_P8" ]]; then
+            KEYCHAIN_PASSWORD="$(openssl rand -hex 24)"
+            KEYCHAIN_PATH="$RUNNER_TEMP/quantaflow-signing.keychain-db"
+            CERTIFICATE_PATH="$RUNNER_TEMP/quantaflow-developer-id.p12"
+            printf '%s' "$APPLE_CERTIFICATE" | base64 -D > "$CERTIFICATE_PATH"
+            security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+            security default-keychain -s "$KEYCHAIN_PATH"
+            security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+            security set-keychain-settings -t 3600 -u "$KEYCHAIN_PATH"
+            security import "$CERTIFICATE_PATH" -k "$KEYCHAIN_PATH" -P "$APPLE_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+            security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+            if [[ -z "$APPLE_SIGNING_IDENTITY" ]]; then
+              APPLE_SIGNING_IDENTITY="$(security find-identity -v -p codesigning "$KEYCHAIN_PATH" | awk -F'"' '/Developer ID Application/ { print $2; exit }')"
+            fi
+            if [[ -z "$APPLE_SIGNING_IDENTITY" ]]; then
+              echo "No Developer ID Application identity was found in APPLE_CERTIFICATE."
+              exit 1
+            fi
+            API_KEY_PATH="$RUNNER_TEMP/AuthKey_${APPLE_API_KEY}.p8"
+            printf '%s' "$APPLE_API_KEY_P8" > "$API_KEY_PATH"
+            chmod 600 "$API_KEY_PATH"
+            {
+              echo "APPLE_CERTIFICATE=$APPLE_CERTIFICATE"
+              echo "APPLE_CERTIFICATE_PASSWORD=$APPLE_CERTIFICATE_PASSWORD"
+              echo "APPLE_SIGNING_IDENTITY=$APPLE_SIGNING_IDENTITY"
+              echo "APPLE_API_KEY=$APPLE_API_KEY"
+              echo "APPLE_API_ISSUER=$APPLE_API_ISSUER"
+              echo "APPLE_API_KEY_PATH=$API_KEY_PATH"
+              echo "QUANTAFLOW_MAC_SIGNING_MODE=developer-id"
+              echo "QUANTAFLOW_BUILD_KEYCHAIN=$KEYCHAIN_PATH"
+            } >> "$GITHUB_ENV"
+            echo "Developer ID signing and notarization configured."
+          else
+            echo "APPLE_SIGNING_IDENTITY=-" >> "$GITHUB_ENV"
+            echo "QUANTAFLOW_MAC_SIGNING_MODE=adhoc" >> "$GITHUB_ENV"
+            echo "Apple Developer secrets are absent; using an ad-hoc signature."
+          fi
+
       - name: Build installers and upload assets
         uses: tauri-apps/tauri-action@v1
         env:
@@ -217,6 +267,27 @@ jobs:
           uploadUpdaterSignatures: false
           tagName: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || '' }}
           releaseName: ${{ startsWith(github.ref, 'refs/tags/v') && format('QuantaFlow {0}', github.ref_name) || '' }}
-          releaseBody: ${{ startsWith(github.ref, 'refs/tags/v') && format('Installers for QuantaFlow {0}. These builds are unsigned.', github.ref_name) || '' }}
+          releaseBody: ${{ startsWith(github.ref, 'refs/tags/v') && format('Installers for QuantaFlow {0}. macOS builds are ad-hoc signed unless Developer ID signing and notarization secrets are configured; Gatekeeper may require manual approval.', github.ref_name) || '' }}
           releaseDraft: true
           prerelease: ${{ contains(github.ref_name, '-') }}
+
+      - name: Verify macOS app signature
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          APP_PATH="target/${{ matrix.rust-target }}/release/bundle/macos/QuantaFlow.app"
+          DMG_PATH="$(find "target/${{ matrix.rust-target }}/release/bundle/dmg" -maxdepth 1 -name '*.dmg' -print -quit)"
+          test -d "$APP_PATH"
+          test -n "$DMG_PATH"
+          codesign --verify --deep --strict --verbose=2 "$APP_PATH"
+          codesign --display --verbose=2 "$APP_PATH"
+          if [[ "${QUANTAFLOW_MAC_SIGNING_MODE:-adhoc}" == "developer-id" ]]; then
+            xcrun stapler validate "$DMG_PATH"
+            spctl --assess --type execute --verbose "$APP_PATH"
+          fi
+
+      - name: Remove temporary macOS signing keychain
+        if: runner.os == 'macOS' && env.QUANTAFLOW_BUILD_KEYCHAIN != ''
+        shell: bash
+        run: security delete-keychain "$QUANTAFLOW_BUILD_KEYCHAIN"

@@ -86,3 +86,23 @@ Desktop builds require the Tauri platform dependencies listed in the
 [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/). CI builds
 Linux x86-64, macOS aarch64, and Windows x86-64; Windows aarch64 is currently
 an experimental, non-blocking target.
+
+## macOS installer signing
+
+The CI workflow ad-hoc signs the macOS app when Apple signing credentials are
+not configured. This avoids the “app is damaged” failure on Apple Silicon, but
+it is not notarized, so Gatekeeper may still require **Open Anyway** under
+System Settings → Privacy & Security. For normal, no-override downloads, add
+these GitHub Actions repository secrets:
+
+- `APPLE_CERTIFICATE`: base64-encoded Developer ID Application `.p12`
+- `APPLE_CERTIFICATE_PASSWORD`: password used to export the `.p12`
+- `APPLE_SIGNING_IDENTITY`: full Developer ID Application identity (optional;
+  CI attempts to discover it from the certificate if omitted)
+- `APPLE_API_KEY`: App Store Connect API key ID
+- `APPLE_API_ISSUER`: App Store Connect issuer ID
+- `APPLE_API_KEY_P8`: contents of the API key `.p8` file
+
+With all required secrets present, CI signs and notarizes the DMG, then checks
+the signature and stapled ticket before uploading it. Never put certificate or
+notarization secrets in the repository or chat history.
