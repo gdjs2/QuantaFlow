@@ -573,7 +573,9 @@ html[data-platform="macos"] .file-pane-table td { height: 36px; }
 html[data-platform="macos"] .file-pane-table tbody tr.is-selected,
 html[data-platform="macos"] .file-pane-table tbody tr.is-selected:hover { background: var(--accent); }
 html[data-platform="macos"] .file-pane-table tbody tr.is-selected td,
-html[data-platform="macos"] .file-pane-table tbody tr.is-selected .file-pane-entry-name { color: #fff; }
+html[data-platform="macos"] .file-pane-table tbody tr.is-selected .file-pane-entry-name,
+html[data-platform="macos"] .file-pane-table tbody tr.is-selected .file-pane-size,
+html[data-platform="macos"] .file-pane-table tbody tr.is-selected .file-pane-modified { color: #fff !important; }
 html[data-platform="macos"] .file-pane-table tbody tr.is-selected .file-pane-icon { background: #ffffff30; color: #fff; }
 html[data-platform="macos"] .primary-button, html[data-platform="macos"] .secondary-button { min-height: 34px; border-radius: 8px; }
 html[data-platform="macos"] .file-pane-view-toggle { border-radius: 7px; }

@@ -99,6 +99,7 @@ export default function App() {
   const [localDirectoryPath, setLocalDirectoryPath] = useState("");
   const [localItems, setLocalItems] = useState<LocalItem[]>([]);
   const [entries, setEntries] = useState<RemoteEntry[]>([]);
+  const [selectedRemoteEntry, setSelectedRemoteEntry] = useState<RemoteEntry | null>(null);
   const [jobs, setJobs] = useState<TransferJob[]>([]);
   const [directory, setDirectory] = useState("/");
   const [notice, setNotice] = useState("");
@@ -211,6 +212,7 @@ export default function App() {
   }, [jobs]);
 
   function connectProfile(profile: ConnectionProfile) {
+    setSelectedRemoteEntry(null);
     setSelectedId(profile.id);
     setDirectory(profile.initialRemoteDirectory || "/");
     setDirectoryRevision((value) => value + 1);
@@ -408,7 +410,9 @@ export default function App() {
         if (!source) throw new Error(t("files.selectUploadFile"));
         await client.enqueueUpload(selectedProfile.id, source, remotePath.trim(), transferIsDirectory);
       } else {
-        await client.enqueueDownload(selectedProfile.id, remotePath.trim(), isTauri() ? localPath.trim() : undefined, transferIsDirectory);
+        const remoteEntry = entries.find((entry) => entry.path === remotePath.trim());
+        const recursiveDownload = transferIsDirectory || remoteEntry?.kind === "directory";
+        await client.enqueueDownload(selectedProfile.id, remotePath.trim(), isTauri() ? localPath.trim() : undefined, recursiveDownload);
       }
       setJobs(await client.listJobs()); setTransferDirection(null); setConflictTarget(null); setNotice(t("queue.added"));
     }
@@ -436,7 +440,8 @@ export default function App() {
         }
         await client.enqueueUpload(job.profileId, source, job.destination);
       } else {
-        await client.enqueueDownload(job.profileId, job.source, isTauri() ? job.destination : undefined, job.recursive ?? false);
+        const remoteEntry = entries.find((entry) => entry.path === job.source);
+        await client.enqueueDownload(job.profileId, job.source, isTauri() ? job.destination : undefined, job.recursive === true || remoteEntry?.kind === "directory");
       }
       setJobs(await client.listJobs()); setQueueTab("active"); setNotice(t("queue.retryAdded"));
     } catch (reason) { setError(reason instanceof Error ? reason.message : t("notice.queueFailed")); }
@@ -600,7 +605,7 @@ export default function App() {
 
         {section === "workspace" && <>
           <div className="file-toolbar"><div className="file-title-group"><p className="eyebrow">{t("files.heading")}</p><h1>{selectedProfile?.name ?? t("files.workspaceTitle")}</h1><p className="muted">{selectedProfile ? <><span className="connected-dot" /> {t("connections.connected")} · {protocolLabel(selectedProfile)} · {selectedProfile.host}</> : t("files.chooseConnection")}</p></div>
-            <div className="toolbar-actions"><button className="secondary-button" type="button" disabled={!selectedProfile} onClick={() => setDirectoryRevision((value) => value + 1)}>{t("files.refresh")}</button><button className="secondary-button" type="button" onClick={() => { if (isTauri()) void chooseLocalFiles(); else document.getElementById("browser-file-input")?.click(); }}>{t("files.upload")} ↑</button><button className="primary-button" type="button" disabled={!selectedProfile} onClick={() => openTransfer("download")}>{t("files.download")} ↓</button></div>
+            <div className="toolbar-actions"><button className="secondary-button" type="button" disabled={!selectedProfile} onClick={() => setDirectoryRevision((value) => value + 1)}>{t("files.refresh")}</button><button className="secondary-button" type="button" onClick={() => { if (isTauri()) void chooseLocalFiles(); else document.getElementById("browser-file-input")?.click(); }}>{t("files.upload")} ↑</button><button className="primary-button" type="button" disabled={!selectedProfile} onClick={() => openTransfer("download", selectedRemoteEntry ?? { name: directory.split("/").filter(Boolean).at(-1) ?? "/", path: directory || "/", kind: "directory" })}>{t("files.download")} ↓</button></div>
           </div>
           {selectedProfile && <div className="workspace-status"><span className="connected-dot" />{t("connections.connected")}<span>·</span>{protocolLabel(selectedProfile)}<span className="status-path">{directory}</span><button className="text-button" type="button" onClick={() => editProfile(selectedProfile)}>{t("connections.trustSettings")}</button></div>}
           <div className="pane-grid">
@@ -609,7 +614,7 @@ export default function App() {
               <input id="browser-file-input" className="visually-hidden-input" type="file" multiple aria-label={t("files.chooseFiles")} onChange={(event) => { addBrowserFiles(event.currentTarget.files); event.currentTarget.value = ""; }} />
             </section>
             <section className="pane-column remote-pane" aria-labelledby="remote-pane-heading"><header className="pane-column-heading"><span className="pane-column-icon remote" aria-hidden="true">▤</span><div><h2 id="remote-pane-heading">{t("files.remote")}</h2><span>{selectedProfile?.host ?? t("files.noConnection")}</span></div><button className="icon-button" type="button" aria-label={t("files.refresh")} disabled={!selectedProfile || directoryBusy} onClick={() => setDirectoryRevision((value) => value + 1)}>↻</button></header>
-              <FilePane<RemoteEntry> className="remote-file-browser" entries={remotePaneEntries} currentPath={directory} onPathChange={(path) => setDirectory(path || "/")} onNavigate={(entry) => { if (entry.kind === "directory") setDirectory(entry.path); }} onDownload={(entry) => openTransfer("download", entry)} dragSource="remote" dragDirectories={isTauri()} onDropEntry={(dragged) => { if (dragged.source !== "local") return; const local = localItems.find((item) => item.source === dragged.path || item.entry.path === dragged.path); if (local) openTransfer("upload", local.entry, local); }} rowActions={[{ id: "download-directory", label: t("files.downloadDirectory"), disabled: (entry) => !isTauri() || entry.kind !== "directory" }]} onAction={(action, entry) => { if (action === "download-directory" && entry?.kind === "directory") openTransfer("download", entry); }} loading={directoryBusy} emptyMessage={selectedProfile ? t("files.empty") : t("files.noConnection")} labels={labels} />
+              <FilePane<RemoteEntry> className="remote-file-browser" entries={remotePaneEntries} currentPath={directory} selectedPath={selectedRemoteEntry?.path ?? null} onSelectionChange={setSelectedRemoteEntry} onPathChange={(path) => { setSelectedRemoteEntry(null); setDirectory(path || "/"); }} onNavigate={(entry) => { if (entry.kind === "directory") { setSelectedRemoteEntry(null); setDirectory(entry.path); } }} onDownload={(entry) => openTransfer("download", entry)} dragSource="remote" dragDirectories={isTauri()} onDropEntry={(dragged) => { if (dragged.source !== "local") return; const local = localItems.find((item) => item.source === dragged.path || item.entry.path === dragged.path); if (local) openTransfer("upload", local.entry, local); }} rowActions={[{ id: "download-directory", label: t("files.downloadDirectory"), disabled: (entry) => !isTauri() || entry.kind !== "directory" }]} onAction={(action, entry) => { if (action === "download-directory" && entry?.kind === "directory") openTransfer("download", entry); }} loading={directoryBusy} emptyMessage={selectedProfile ? t("files.empty") : t("files.noConnection")} labels={labels} />
             </section>
           </div>
           <div className="drop-hint">{t("files.dragHint")}</div>

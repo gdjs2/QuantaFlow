@@ -353,11 +353,9 @@ async fn download_directory(
                         .await?;
                     transferred = file_context.bytes_transferred();
                 }
-                crate::model::RemoteEntryKind::Symlink => {
-                    // Do not follow directory links and risk escaping the selected tree or looping.
-                    return Err(ProtocolError::UnsupportedOperation);
-                }
-                crate::model::RemoteEntryKind::Other => {}
+                // Do not follow links (they can escape the selected tree or loop),
+                // but don't fail the entire directory transfer because of one.
+                crate::model::RemoteEntryKind::Symlink | crate::model::RemoteEntryKind::Other => {}
             }
         }
     }
