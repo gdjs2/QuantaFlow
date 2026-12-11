@@ -598,7 +598,7 @@ export default function App() {
       <div className="dialog-heading"><h2 id="key-passphrase-title">{t("connections.passphrasePromptTitle")}</h2><button type="button" className="dialog-close" aria-label={t("app.dismiss")} disabled={actionBusy} onClick={() => { setPassphrasePromptProfile(null); setPassphrasePromptInput(""); setError(t("connections.passphraseNeeded")); }}>×</button></div>
       <p className="muted">{t("connections.passphrasePrompt", { name: passphrasePromptProfile.name })}</p>
       <label>{t("connections.passphrase")}<input type="password" autoFocus autoComplete="off" required value={passphrasePromptInput} onChange={(event) => setPassphrasePromptInput(event.target.value)} /></label>
-      <p className="dialog-help-note">{t("connections.passphraseVaultNote")}</p>
+      <p className="dialog-help-note">{t(isTauri() ? "connections.passphraseVaultNote" : "connections.passphraseServiceVaultNote")}</p>
       {passphrasePromptError && <p className="form-error" role="alert">{passphrasePromptError}</p>}
       <div className="dialog-actions"><button className="secondary-button" type="button" disabled={actionBusy} onClick={() => { setPassphrasePromptProfile(null); setPassphrasePromptInput(""); setError(t("connections.passphraseNeeded")); }}>{t("app.cancel")}</button><button className="primary-button" type="submit" disabled={actionBusy}>{actionBusy ? t("connections.unlocking") : t("connections.unlockAndConnect")}</button></div>
     </form></div>}

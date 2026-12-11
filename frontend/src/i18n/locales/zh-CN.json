@@ -127,7 +127,8 @@
     "passphraseSaved": "密钥口令已安全保存，正在连接…",
     "unlockAndConnect": "解锁并连接",
     "unlocking": "正在解锁…",
-    "passphraseSaveFailed": "无法将密钥口令保存到系统凭据库。"
+    "passphraseSaveFailed": "无法将密钥口令保存到系统凭据库。",
+    "passphraseServiceVaultNote": "密钥口令会发送到已配置的传输服务并存入凭据库；此浏览器不会保留它。"
   },
   "protocol": {
     "sftp": "SFTP",

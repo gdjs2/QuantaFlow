@@ -127,7 +127,8 @@
     "passphraseSaved": "Key passphrase saved securely. Connecting…",
     "unlockAndConnect": "Unlock and connect",
     "unlocking": "Unlocking…",
-    "passphraseSaveFailed": "Could not save the key passphrase in the system credential vault."
+    "passphraseSaveFailed": "Could not save the key passphrase in the system credential vault.",
+    "passphraseServiceVaultNote": "The passphrase is sent to the configured transfer service for vault storage; this browser does not retain it."
   },
   "protocol": {
     "sftp": "SFTP",
