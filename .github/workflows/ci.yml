@@ -276,14 +276,18 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          APP_PATH="target/${{ matrix.rust-target }}/release/bundle/macos/QuantaFlow.app"
           DMG_PATH="$(find "target/${{ matrix.rust-target }}/release/bundle/dmg" -maxdepth 1 -name '*.dmg' -print -quit)"
-          test -d "$APP_PATH"
           test -n "$DMG_PATH"
+          MOUNT_POINT="$RUNNER_TEMP/quantaflow-dmg"
+          mkdir -p "$MOUNT_POINT"
+          hdiutil attach -readonly -nobrowse -mountpoint "$MOUNT_POINT" "$DMG_PATH"
+          trap 'hdiutil detach "$MOUNT_POINT" -quiet || true' EXIT
+          APP_PATH="$MOUNT_POINT/QuantaFlow.app"
+          test -d "$APP_PATH"
           codesign --verify --deep --strict --verbose=2 "$APP_PATH"
           codesign --display --verbose=2 "$APP_PATH"
           if [[ "${QUANTAFLOW_MAC_SIGNING_MODE:-adhoc}" == "developer-id" ]]; then
-            xcrun stapler validate "$DMG_PATH"
+            xcrun stapler validate "$APP_PATH"
             spctl --assess --type execute --verbose "$APP_PATH"
           fi
 
